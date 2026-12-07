@@ -1,0 +1,59 @@
+[
+ {
+  "eval": "const s = window.sank; const e = s.engine; e.manualClock(true); e.advance(3); const ok = (c, m) => { if (!c) throw new Error('FAIL: ' + m); }; ok(s.winter && !s.winter.active, 'winter starts off'); ok(e.renderer.composite.uniforms.uIce.value === 0, 'no ice in the aquarium'); ok(e.fluid.solidMask === null, 'no ice walls in the aquarium'); const st = e.debugState(); ok(!('winter' in st), 'debugState unchanged while winter is off'); window.__t = { ok }; return { sank: Object.keys(s), winter: Object.keys(s.winter) };"
+ },
+ {
+  "shot": "w0-aquarium"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; await s.winter.start(); e.advance(5); return s.winter.state();"
+ },
+ {
+  "shot": "w1-winter-starts"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; const f = e.fluid; const dip = () => { const L = f.level; const n = Math.floor(e.W / f.h); let best = 0; for (let i = 2; i < n - 1; i++) { let lm = -1e9, rm = -1e9; for (let k = 1; k <= 5; k++) { if (i - k >= 1) lm = Math.max(lm, L[i - k]); if (i + k <= n) rm = Math.max(rm, L[i + k]); } best = Math.max(best, Math.min(lm, rm) - L[i]); } return best; }; let worst = 0; for (let k = 0; k < 17 * 60; k++) { e.advance(1 / 60); if (s.winter.freeze > 0) worst = Math.max(worst, dip()); } const st = s.winter.state(); window.__t.ok(st.phase === 'frozen' && st.locked.length === 5, 'frozen with all five pieces held'); window.__t.ok(worst < 25, 'the surface freezes without a notch (deepest narrow dip ' + worst.toFixed(1) + ' px)'); st.worstDip = +worst.toFixed(1); return st;"
+ },
+ {
+  "shot": "w2-frozen"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; const n0 = s.winter.state().pinned; s.wm.toggleMaximize(); e.advance(1.5); const a = s.winter.state(); s.wm.toggleMaximize(); e.advance(1.5); const b = s.winter.state(); window.__t.ok(a.phase === 'frozen' && b.phase === 'frozen' && b.locked.length === 5 && b.pinned >= n0 * 0.95, 'the ice survives maximize and restore'); return { n0, a: a.pinned, b: b.pinned };"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; const d = e.digits[1]; const p = s.wm.contentToStage(d.x, e.H - d.y); e.pointerDown(p.x, p.y); e.pointerUp(); window.__t.ok(!e.grab, 'a held piece cannot be grabbed'); const c0 = s.winter.state().cracks; s.winter.crack(e.W * 0.3, e.fluid.levelAt(e.W * 0.3) - 40, 0.8); e.advance(0.5); const st = s.winter.state(); window.__t.ok(st.cracks > c0, 'a knock cracks the ice'); return st;"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; const out = []; for (let k = 0; k < 14 && s.winter.phase !== 'breaking'; k++) { s.winter.shakeWindow(); e.advance(0.9); const st = s.winter.state(); out.push([st.stress, st.locked.length, st.freed.length]); } window.__t.ok(s.winter.phase === 'breaking', 'shaking shatters the sheet'); return out;"
+ },
+ {
+  "shot": "w3-shattered"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; e.advance(3.5); const st = s.winter.state(); window.__t.ok(st.phase === 'broken' && st.locked.length === 0 && st.pinned === 0, 'the sheet melts into water'); return st;"
+ },
+ {
+  "shot": "w4-floes"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; s.winter.setFreeze(0.5); e.advance(3); const st = s.winter.state(); window.__t.ok(Math.abs(st.freeze - 0.5) < 0.01 && st.phase === 'frozen', 'the slider holds the front at 50%'); return st;"
+ },
+ {
+  "shot": "w5-half-frozen"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; e.reset(); e.advance(0.5); const st = s.winter.state(); window.__t.ok(st.active && st.freeze === 0 && st.cracks === 0, 'Reset clears the ice and freezes again'); return st;"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; s.winter.thaw(); let t = 0; while (s.winter.active && t < 20) { e.advance(0.5); t += 0.5; } const st = s.winter.state(); window.__t.ok(!st.active && st.phase === 'off', 'the thaw ends in the aquarium'); window.__t.ok(e.fluid.damping === 0.22 && e.fluid.solidMask === null && e.renderer.composite.uniforms.uIce.value === 0, 'the water is back to normal'); return { t, st };"
+ },
+ {
+  "shot": "w6-thawed"
+ },
+ {
+  "eval": "const r = await window.sank.audioSelfTest(); return r;"
+ },
+ {
+  "eval": "const s = window.sank; const e = s.engine; const btn = () => [...document.querySelectorAll('.lg-b')].find(b => b.textContent.includes('Winter')); btn().click(); e.advance(0.3); const a = s.winter.phase; btn().click(); e.advance(0.3); const b = s.winter.phase; window.__t.ok(a === 'freezing' && b === 'thawing', 'the panel toggle starts and thaws winter'); s.winter.thaw({ instant: true }); window.__t.ok(!s.winter.active && document.querySelector('.lv-wall-winter').style.opacity === '0', 'an instant thaw restores the desktop'); return 'all winter checks passed';"
+ }
+]

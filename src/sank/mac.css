@@ -1,0 +1,91 @@
+/* The Mac around the page, after macOS 26/27 (Liquid Glass). Sizes are in
+   stage px, which stand for screen points. */
+.mac-font{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;font-feature-settings:'case' 1;}
+
+/* ---------- menu bar: no bar at all, only the items over the wallpaper,
+   with the faint shadow macOS gives them */
+.mac-menubar{position:absolute;left:0;right:0;top:0;height:28px;z-index:40;display:flex;align-items:center;justify-content:space-between;
+  padding:0 10px 0 12px;box-sizing:border-box;color:#fff;font-size:13.5px;letter-spacing:-.01em;pointer-events:auto;
+  text-shadow:0 0 1px rgba(0,0,0,.22),0 1px 5px rgba(0,0,0,.28);
+  background:linear-gradient(rgba(10,10,20,.16),rgba(10,10,20,0));}
+.mac-mb-side{display:flex;align-items:center;height:100%;}
+.mac-mi{display:flex;align-items:center;height:22px;padding:0 10px;border-radius:7px;font-weight:500;white-space:nowrap;cursor:default;}
+.mac-mi:hover{background:rgba(255,255,255,.16);}
+.mac-apple{font-size:17px;padding:0 13px 0 9px;line-height:1;margin-top:-1px;}
+.mac-app{font-weight:700;}
+.mac-st{padding:0 8px;}
+.mac-st svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.28));}
+.mac-clock{font-variant-numeric:tabular-nums;padding:0 8px 0 10px;}
+
+/* ---------- desktop items, top right */
+.mac-desk{position:absolute;right:16px;top:44px;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:1;}
+.mac-desk-item{display:flex;flex-direction:column;align-items:center;width:96px;gap:4px;cursor:default;}
+.mac-desk-item .ic{width:76px;height:72px;display:flex;align-items:center;justify-content:center;border-radius:8px;}
+.mac-desk-item span{font-size:12px;font-weight:600;color:#fff;text-align:center;line-height:1.25;padding:1px 6px;border-radius:5px;
+  text-shadow:0 1px 2px rgba(0,0,0,.6),0 0 6px rgba(0,0,0,.35);}
+.mac-desk-item.sel .ic{background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);}
+.mac-desk-item.sel span{background:#0a64d6;text-shadow:none;}
+.mac-thumb{width:62px;height:44px;border:2px solid #fff;border-radius:2px;overflow:hidden;background:#333;
+  box-shadow:0 2px 6px rgba(0,0,0,.4),0 0 0 .5px rgba(0,0,0,.3);}
+.mac-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+
+/* ---------- the Dock: a slab of glass with a lit rim */
+.mac-dock-wrap{position:absolute;left:0;right:0;bottom:7px;display:flex;justify-content:center;z-index:30;pointer-events:none;}
+.mac-dock{position:relative;display:flex;align-items:flex-end;gap:5px;padding:7px 8px 8px;border-radius:26px;pointer-events:auto;box-sizing:border-box;
+  background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.12) 60%,rgba(255,255,255,.16));
+  -webkit-backdrop-filter:blur(22px) saturate(185%) brightness(1.05);backdrop-filter:blur(22px) saturate(185%) brightness(1.05);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.26),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -1px 0 rgba(255,255,255,.14),
+    0 14px 40px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.16);}
+.mac-dock::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 140% at 50% -40%,rgba(255,255,255,.22),rgba(255,255,255,0) 55%);}
+.mac-dock-item{position:relative;flex:none;display:flex;align-items:flex-end;justify-content:center;transform-origin:50% 100%;will-change:transform;cursor:default;}
+.mac-dock-item .mac-icon{display:block;filter:drop-shadow(0 2.5px 3px rgba(0,0,0,.26)) drop-shadow(0 0 .6px rgba(0,0,0,.3));}
+.mac-run{position:absolute;bottom:-6px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:rgba(255,255,255,.9);
+  box-shadow:0 0 2px rgba(0,0,0,.35);}
+.mac-dock-sep{width:1px;align-self:stretch;margin:6px 5px;background:rgba(255,255,255,.34);box-shadow:1px 0 0 rgba(0,0,0,.06);}
+.mac-tip{position:absolute;bottom:100%;left:50%;transform:translate(-50%,-14px);padding:4px 11px;border-radius:8px;white-space:nowrap;
+  font-size:13px;font-weight:500;color:#fff;background:rgba(36,36,40,.78);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.2),0 4px 12px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .12s;}
+.mac-dock-item:hover .mac-tip{opacity:1;}
+.mac-dock-item.bounce{animation:mac-bounce .75s cubic-bezier(.3,.6,.4,1) 1;}
+@keyframes mac-bounce{0%,100%{translate:0 0}30%{translate:0 -24px}55%{translate:0 0}75%{translate:0 -9px}}
+
+/* ---------- Safari (macOS 26/27): one toolbar row in the page's own colour,
+   glass capsules for the controls, the address centred in its own capsule */
+.sf-bar{position:relative;height:60px;container-type:inline-size;display:flex;align-items:center;gap:9px;padding:0 14px 0 20px;box-sizing:border-box;
+  background:var(--sf-tint,#131517);color:rgba(255,255,255,.88);}
+.sf-bar::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:rgba(255,255,255,.035);pointer-events:none;}
+.sf-lights{display:flex;align-items:center;gap:9px;margin-right:13px;flex:none;}
+.sf-light{width:14px;height:14px;border-radius:50%;border:0;padding:0;position:relative;display:flex;align-items:center;justify-content:center;cursor:default;}
+.sf-light.r{background:#ff5f57;box-shadow:inset 0 0 0 .5px rgba(160,30,20,.45);}
+.sf-light.y{background:#febc2e;box-shadow:inset 0 0 0 .5px rgba(160,100,0,.4);}
+.sf-light.g{background:#28c840;box-shadow:inset 0 0 0 .5px rgba(10,110,30,.4);}
+.sf-light svg{width:10px;height:10px;opacity:0;color:rgba(0,0,0,.55);}
+.sf-lights:hover .sf-light svg{opacity:1;}
+.sf-pill{position:relative;height:38px;border-radius:19px;display:flex;align-items:center;padding:0 4px;flex:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.05));
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.12),0 1px 3px rgba(0,0,0,.28),0 4px 14px rgba(0,0,0,.18);}
+.sf-btn{width:36px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:16px;color:rgba(255,255,255,.9);}
+.sf-btn.narrow{width:18px;margin-left:-6px;color:rgba(255,255,255,.7);}
+.sf-btn.dim{color:rgba(255,255,255,.32);}
+.sf-right{margin-left:auto;}
+.sf-addr{position:absolute;left:50%;top:11px;transform:translateX(-50%);width:40.5%;height:38px;border-radius:19px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.05));
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.15),inset 0 1px 0 rgba(255,255,255,.11),0 1px 3px rgba(0,0,0,.26),0 4px 14px rgba(0,0,0,.16);}
+.sf-host{font-size:14px;font-weight:500;color:#f2f3f5;letter-spacing:-.005em;}
+.sf-pg,.sf-rl{position:absolute;top:50%;transform:translateY(-50%);display:flex;color:rgba(255,255,255,.72);}
+.sf-pg{left:13px;}
+.sf-rl{right:14px;}
+/* a narrow window: the address takes the room between the button groups */
+@container (max-width: 1080px){
+  .sf-addr{position:relative;left:auto;top:auto;transform:none;flex:1 1 auto;width:auto;min-width:120px;margin:0 4px;}
+  .sf-right{margin-left:0;}
+}
+
+/* ---------- a phone: the toolbar keeps the lights and the address, and drags
+   from anywhere but the lights, which get a fingertip's reach */
+.sf-compact{gap:12px;padding:0 12px 0 18px;}
+.sf-compact .sf-lights{margin-right:4px;}
+.sf-compact .sf-light::after{content:'';position:absolute;inset:-12px -4px;}
+.sf-compact .sf-addr{position:relative;left:auto;top:auto;transform:none;flex:1 1 auto;width:auto;min-width:0;margin:0;}

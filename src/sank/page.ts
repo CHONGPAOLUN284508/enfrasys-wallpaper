@@ -1,0 +1,153 @@
+/** the words (?eye=…&h1=…&sub1=…&sub2=… swap them: films use it for their title shots) */
+function pageWords() {
+  const q = new URLSearchParams(location.search);
+  return {
+    eye: q.get('eye') ?? 'OOPS · 404',
+    h1: q.get('h1') ?? 'Lost at Sea',
+    sub1: q.get('sub1') ?? 'The page drifted away. Give it a shake',
+    sub2: q.get('sub2') ?? 'and bring it back to shore.',
+  };
+}
+
+/** the dark page with its glow and grain, ready for the words */
+function backdrop(W: number, H: number, pr: number) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(W * pr);
+  c.height = Math.ceil(H * pr);
+  const ctx = c.getContext('2d')!;
+  ctx.scale(pr, pr);
+  // near-black with a faint cool glow behind the headline
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#121416');
+  bg.addColorStop(0.55, '#0d0f10');
+  bg.addColorStop(1, '#0a0b0c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.22, 0, W * 0.5, H * 0.22, W * 0.55);
+  glow.addColorStop(0, 'rgba(70,86,96,0.16)');
+  glow.addColorStop(1, 'rgba(70,86,96,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  // a faint grain so the dark does not band
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 3;
+    img.data[i] += n;
+    img.data[i + 1] += n;
+    img.data[i + 2] += n;
+  }
+  ctx.putImageData(img, 0, 0);
+  return { c, ctx };
+}
+
+const letterSpacing = (ctx: CanvasRenderingContext2D, px: number) => ((ctx as unknown as { letterSpacing: string }).letterSpacing = `${px}px`);
+
+/**
+ * The page behind the water, drawn as the tank's back wall so the water can
+ * splash over it and bend it: the dark background with its soft top glow,
+ * the small "OOPS · 404" line, the headline and the two lines under it.
+ * Content px, `pr` pixels per px; `at` places a line at a fraction of the
+ * page (by default, of the tank's height).
+ */
+export function drawPage(W: number, H: number, pr: number, unit: number, at: (f: number) => number = (f) => H * f) {
+  const { eye, h1, sub1, sub2 } = pageWords();
+  const { c, ctx } = backdrop(W, H, pr);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const u = unit;
+  const spacing = (px: number) => letterSpacing(ctx, px);
+  // the small spaced line above: canvas adds the spacing after every letter, so shift by half of one to stay centred
+  ctx.fillStyle = '#6fe6d6';
+  ctx.font = `600 ${16 * u}px Inter`;
+  const ls = 0.34 * 16 * u;
+  spacing(ls);
+  ctx.fillText(eye.toUpperCase(), W / 2 + ls / 2, at(0.158));
+  // headline, an italic serif
+  ctx.fillStyle = '#f4f5f6';
+  ctx.font = `italic 400 ${100 * u}px 'Instrument Serif'`;
+  spacing(-0.012 * 100 * u);
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 18 * u;
+  ctx.fillText(h1, W / 2, at(0.282));
+  ctx.shadowBlur = 0;
+  // the two lines under it
+  ctx.fillStyle = 'rgba(228,233,236,0.9)';
+  ctx.font = `400 ${24 * u}px Inter`;
+  spacing(-0.006 * 24 * u);
+  ctx.fillText(sub1, W / 2, at(0.348));
+  ctx.fillText(sub2, W / 2, at(0.392));
+  return c;
+}
+
+/** a phone's top bar (content px): just the menu button, in the top right corner */
+export const PHONE_BAR = { portrait: 52, landscape: 44 };
+
+/**
+ * A phone's page: the same words as a hero sized for the screen. The headline
+ * takes most of the width; the block sits in the middle of the room between
+ * `top` and `bottom` (content px from the top: under the bar, and clear of
+ * the water's resting surface), shrinking only where that room is short.
+ * Returns the canvas and where the words end, so the touch hint can sit
+ * between them and the water.
+ */
+export function drawPhonePage(W: number, H: number, pr: number, top: number, bottom: number) {
+  const { eye, h1, sub1, sub2 } = pageWords();
+  const { c, ctx } = backdrop(W, H, pr);
+  const avail = Math.max(40, bottom - top);
+  const pad = Math.max(16, W * 0.06);
+  const room = W - 2 * pad;
+  const widthAt = (font: string, ls: number, text: string) => {
+    ctx.font = font;
+    letterSpacing(ctx, ls);
+    return ctx.measureText(text).width;
+  };
+  const h1Font = (s: number) => `italic 400 ${s}px 'Instrument Serif'`;
+  const subFont = (s: number) => `400 ${s}px Inter`;
+  // the headline as wide as the screen allows (a little under 100 px tall at most)
+  let hf = Math.min(96, room / (widthAt(h1Font(100), -1.2, h1) / 100));
+  const one = `${sub1} ${sub2}`;
+  let ef = 0;
+  let sf = 0;
+  let lines: string[] = [];
+  let gapH = 0;
+  let gapS = 0;
+  let lineS = 0;
+  let block = 0;
+  for (let k = 0; k < 40; k++) {
+    ef = Math.max(11, Math.min(14, hf * 0.165));
+    sf = Math.max(13.5, Math.min(17, hf * 0.19));
+    // one line when it fits (a phone on its side), else the page's own two
+    lines = widthAt(subFont(sf), -0.006 * sf, one) <= room ? [one] : [sub1, sub2];
+    const widest = Math.max(...lines.map((l) => widthAt(subFont(sf), -0.006 * sf, l)));
+    if (widest > room) sf *= room / widest;
+    gapH = hf * 0.98;
+    gapS = Math.max(sf * 2.1, hf * 0.44);
+    lineS = sf * 1.5;
+    block = ef * 0.75 + gapH + gapS + (lines.length - 1) * lineS + sf * 0.3;
+    if (block <= avail || hf <= 34) break;
+    hf *= 0.94;
+  }
+  const y0 = top + Math.max(0, avail - block) * 0.5 + ef * 0.75;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#6fe6d6';
+  ctx.font = `600 ${ef}px Inter`;
+  const ls = 0.34 * ef;
+  letterSpacing(ctx, ls);
+  ctx.fillText(eye.toUpperCase(), W / 2 + ls / 2, y0);
+  ctx.fillStyle = '#f4f5f6';
+  ctx.font = h1Font(hf);
+  letterSpacing(ctx, -0.012 * hf);
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 0.18 * hf;
+  const y1 = y0 + gapH;
+  ctx.fillText(h1, W / 2, y1);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(228,233,236,0.9)';
+  ctx.font = subFont(sf);
+  letterSpacing(ctx, -0.006 * sf);
+  let y = y1 + gapS;
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, (y = y1 + gapS + i * lineS)));
+  return { canvas: c, wordsBottom: y + sf * 0.3, headline: hf };
+}
