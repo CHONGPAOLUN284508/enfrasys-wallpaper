@@ -559,7 +559,7 @@ export function SankApp() {
         {wide && <MacDesktopIcons thumb={wallpaperUrl} />}
         <canvas className="lv-snow lv-snow-back" ref={snowBackRef} aria-hidden="true" />
         <div className="lv-win" ref={winRef}>
-          {!PHONE && <SafariToolbar host="localhost" onClose={nope} onMin={nope} onZoom={() => wmRef.current?.toggleMaximize()} />}
+          {!PHONE && <SafariToolbar host={location.hostname || 'localhost'} onClose={nope} onMin={nope} onZoom={() => wmRef.current?.toggleMaximize()} />}
           <div className="lv-content" ref={contentRef}>
             <canvas ref={canvasRef} className="lv-gl" />
             <div className="lv-overlay">
