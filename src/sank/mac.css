@@ -73,7 +73,7 @@
 .sf-addr{position:absolute;left:50%;top:11px;transform:translateX(-50%);width:40.5%;height:38px;border-radius:19px;display:flex;align-items:center;justify-content:center;
   background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.05));
   box-shadow:inset 0 0 0 .5px rgba(255,255,255,.15),inset 0 1px 0 rgba(255,255,255,.11),0 1px 3px rgba(0,0,0,.26),0 4px 14px rgba(0,0,0,.16);}
-.sf-host{font-size:14px;font-weight:500;color:#f2f3f5;letter-spacing:-.005em;}
+.sf-host{font-size:14px;font-weight:500;color:#f2f3f5;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 56px);}
 .sf-pg,.sf-rl{position:absolute;top:50%;transform:translateY(-50%);display:flex;color:rgba(255,255,255,.72);}
 .sf-pg{left:13px;}
 .sf-rl{right:14px;}
