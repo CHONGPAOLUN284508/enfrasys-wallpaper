@@ -3,6 +3,9 @@
 How Lost at Sea was made, prompt by prompt, as shown in the YouTube tutorial. The pictures came from ChatGPT, the code
 from Claude Code. Copy them, change them, and make your own.
 
+Play the result live: [desktop](https://souranyp-stack.github.io/lost-at-sea/) · [mobile](https://souranyp-stack.github.io/lost-at-sea/) (the same link, open it on your phone and shake it) ·
+[Winter Edition](https://souranyp-stack.github.io/lost-at-sea/?winter) · [phone version on a computer](https://souranyp-stack.github.io/lost-at-sea/?phone).
+
 ## 1. The first idea (ChatGPT, text only)
 
 My first try, typed straight into ChatGPT with no reference, exactly as I sent it:

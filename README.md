@@ -2,7 +2,16 @@
 
 A 404 page that sank. TideLab lost a page, and it ended up underwater: a tank of real, simulated water with the 404 floating in it, inside a browser window on a Mac desktop. Drag or shake the window and the water sloshes, splashes over the headline and throws the digits around. Fish a digit out and toss it back in. Switch on the **Winter Edition** and the water freezes solid until you shake the ice to pieces. On a phone the page fills the screen, and the phone itself is the window: shake it.
 
-**[▶ Live demo](https://souranyp-stack.github.io/lost-at-sea/)** · [Winter Edition](https://souranyp-stack.github.io/lost-at-sea/?winter) · [The AQUA flood](https://souranyp-stack.github.io/lost-at-sea/aqua.html)
+## ▶ Play it live
+
+| | 🖥️ Desktop | 📱 Mobile |
+| --- | --- | --- |
+| 🌊 **Lost at Sea** | [Open on a computer](https://souranyp-stack.github.io/lost-at-sea/) | [Open on your phone](https://souranyp-stack.github.io/lost-at-sea/) · [phone version on a computer](https://souranyp-stack.github.io/lost-at-sea/?phone) |
+| ❄️ **Winter Edition** | [Open on a computer](https://souranyp-stack.github.io/lost-at-sea/?winter) | [Open on your phone](https://souranyp-stack.github.io/lost-at-sea/?winter) · [phone version on a computer](https://souranyp-stack.github.io/lost-at-sea/?phone&winter) |
+
+One link works everywhere: a computer gets the Mac desktop with the window you drag and shake, and a phone gets the page full screen, where you shake the phone itself. On a computer? Scan the code to open it on your phone. The original AQUA flood demo is at [aqua.html](https://souranyp-stack.github.io/lost-at-sea/aqua.html).
+
+<img src="docs/qr-phone.png" width="140" alt="QR code that opens the live demo on a phone">
 
 ![Lost at Sea on a desktop](docs/desktop.jpg)
 
