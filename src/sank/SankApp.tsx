@@ -11,6 +11,8 @@ import { GlassPanel, type SankControls, type WinterControls } from './GlassPanel
 import { LakeReflection } from './lake';
 import { MacDesktopIcons, MacDock, MacMenuBar, SafariToolbar } from './MacDesktop';
 import { WinterMode, type WinterState } from './winter/Winter';
+import { Weather } from './Weather';
+import { currentSeason, currentTime, scene, setScene, type Scene } from './ambience';
 import { PhoneMenu, type PhoneMenuApi } from './PhoneMenu';
 import { PhoneMotion, type MotionState } from './PhoneMotion';
 import winterWallpaperUrl from '../assets/wallpaper-winter.jpg';
@@ -114,6 +116,9 @@ export function SankApp() {
   const winRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const weatherRef = useRef<HTMLCanvasElement>(null);
+  const weatherObj = useRef<Weather | null>(null);
+  const [sceneState, setSceneState] = useState<Scene>({ ...scene });
   const lakeRef = useRef<HTMLCanvasElement>(null);
   const winterWallRef = useRef<HTMLDivElement>(null);
   const snowBackRef = useRef<HTMLCanvasElement>(null);
@@ -141,6 +146,8 @@ export function SankApp() {
 
   useEffect(() => {
     let disposed = false;
+    let weather: Weather | null = null;
+    let skyTimer: ReturnType<typeof setInterval> | undefined;
     const stageEl = stageRef.current!;
     const win = winRef.current!;
     const content = contentRef.current!;
@@ -253,12 +260,22 @@ export function SankApp() {
         // frozen solid at once: freeze a calm tank, not the first slosh
         engine.reset();
         void winter.start({ frozen: true });
-      } else if (WINTER !== null) void winter.start();
+      } else if (WINTER !== null || currentSeason() === 'winter') void winter.start();
+      // the season's weather, and the sky redrawn when the time of day turns
+      weather = new Weather(weatherRef.current!, engine, currentSeason());
+      weatherObj.current = weather;
+      let time = currentTime();
+      skyTimer = setInterval(() => {
+        if (currentTime() === time) return;
+        time = currentTime();
+        engine.refreshPage();
+      }, 60_000);
       window.sank = {
         engine,
         wm,
         state: () => engine.debugState(),
         audioSelfTest: () => SoftWater.selfTest(),
+        weather,
         winter: {
           mode: winter,
           /** turn the desktop to winter and freeze the water (frozen: at once); resolves when the wallpaper is ready */
@@ -317,6 +334,8 @@ export function SankApp() {
     })();
     return () => {
       disposed = true;
+      weather?.dispose();
+      clearInterval(skyTimer);
       window.removeEventListener('resize', onResize);
       engineRef.current?.stop();
       motionRef.current?.dispose();
@@ -520,6 +539,8 @@ export function SankApp() {
       }
       if (a === 'toss') e.tossDigit();
       if (a === 'bubbles') e.bubbles();
+      // every lone fish swims off and comes back as another species
+      if (a === 'newfish') for (const f of e.eco.fish) if (!f.mascot && f.school < 0) f.roam = 0;
       if (a === 'reset') {
         e.reset();
         setCtl({ tilt: false, level: e.fill, gravity: 1 });
@@ -541,6 +562,20 @@ export function SankApp() {
     },
     [nope],
   );
+  const changeScene = useCallback((patch: Partial<Scene>) => {
+    const changed = setScene(patch);
+    setSceneState({ ...scene });
+    const e = engineRef.current;
+    if (changed.time || changed.season) e?.refreshPage();
+    if (changed.season) {
+      weatherObj.current?.setSeason(currentSeason());
+      const w = winterRef.current;
+      const on = !!w && w.active && w.phase !== 'thawing';
+      if (currentSeason() === 'winter' && !on) void w?.start();
+      if (currentSeason() !== 'winter' && on) w?.thaw();
+    }
+    if (patch.life !== undefined) e?.spawnLife();
+  }, []);
   const setFreeze = useCallback((p: number) => {
     engineRef.current?.audio.unlock();
     winterRef.current?.setFreeze(p);
@@ -562,13 +597,14 @@ export function SankApp() {
           {!PHONE && <SafariToolbar host={location.hostname || 'localhost'} onClose={nope} onMin={nope} onZoom={() => wmRef.current?.toggleMaximize()} />}
           <div className="lv-content" ref={contentRef}>
             <canvas ref={canvasRef} className="lv-gl" />
+            <canvas ref={weatherRef} className="lv-gl lv-weather" aria-hidden="true" />
             <div className="lv-overlay">
               {PHONE ? (
                 // a phone: no logo or button in the bar, only the menu
                 <PhoneMenu
                   apiRef={menuRef}
                   wide={!!phone && !phone.portrait}
-                  controls={{ sound: !muted, winter: wst, motion: motionState, act, setSound: (on) => setControls({ sound: on }), setFreeze }}
+                  controls={{ sound: !muted, winter: wst, motion: motionState, act, setSound: (on) => setControls({ sound: on }), setFreeze, scene: sceneState, setScene: changeScene }}
                   onProgress={(p) => {
                     // the front snow falls in front of the page: let it fade while the menu is open
                     const f = snowFrontRef.current;

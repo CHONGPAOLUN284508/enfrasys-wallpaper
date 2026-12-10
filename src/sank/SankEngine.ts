@@ -11,6 +11,9 @@ import { Effects } from '../engine/fx/Effects';
 import { FACES } from '../styles/fonts';
 import { SoftWater } from './SoftWater';
 import { drawPage, drawPhonePage, PHONE_BAR } from './page';
+import { Reef } from './Reef';
+import { FISH, paintSpecies } from './species';
+import { scene } from './ambience';
 import { cardPrint, ctaPrint } from './extras';
 import type { WinterMode } from './winter/Winter';
 
@@ -36,12 +39,16 @@ interface DigitDef {
 
 type Rest = ['level' | 'floor', number];
 
-/** placed as in the reference: a 4 riding the surface, a 0 resting low, a 4 half under */
-const DIGITS: DigitDef[] = [
-  { ch: '4', fx: 0.215, fy: 0.585, angle: 0.2, density: 0.52, rest: ['level', 0] },
-  { ch: '0', fx: 0.5, fy: 0.775, angle: 0.42, density: 1.3, rest: ['floor', 0.49] },
-  { ch: '4', fx: 0.745, fy: 0.665, angle: -0.06, density: 0.84, rest: ['level', -0.28] },
+// where a letter rests: riding the surface, half under, or sunk on the sand
+const RIDE = { fy: 0.585, density: 0.52, rest: ['level', 0] as Rest };
+const HALF = { fy: 0.665, density: 0.84, rest: ['level', -0.28] as Rest };
+const SUNK = { fy: 0.775, density: 1.3, rest: ['floor', 0.49] as Rest };
+const WORD: [string, typeof RIDE, number][] = [
+  ['E', RIDE, 0.12], ['N', HALF, -0.08], ['F', SUNK, 0.3], ['R', RIDE, -0.15],
+  ['A', HALF, 0.06], ['S', SUNK, -0.35], ['Y', RIDE, 0.2], ['S', HALF, -0.05],
 ];
+/** ENFRASYS spread across the tank, some floating, some sunk */
+const DIGITS: DigitDef[] = WORD.map(([ch, at, angle], i) => ({ ch, fx: 0.1 + (0.8 * i) / (WORD.length - 1), angle, ...at }));
 
 /** travelling swells: wavelength (fraction of the tank), push (px/s²),
  *  direction, phase */
@@ -72,8 +79,14 @@ const PLANTS: PlantSpot[] = [
   { x: 0.135, kind: 2, n: 2, len: 0.55 },
   { x: 0.175, kind: 1, n: 1, len: 0.45 },
   { x: 0.03, kind: 0, n: 2, len: 0.72, front: true },
+  { x: 0.255, kind: 1, n: 2, len: 0.6 },
+  { x: 0.345, kind: 0, n: 2, len: 0.7 },
+  { x: 0.49, kind: 2, n: 2, len: 0.45 },
+  { x: 0.535, kind: 0, n: 3, len: 0.65 },
   { x: 0.615, kind: 2, n: 1, len: 0.32 },
   { x: 0.655, kind: 1, n: 1, len: 0.42 },
+  { x: 0.72, kind: 0, n: 2, len: 0.75 },
+  { x: 0.78, kind: 2, n: 2, len: 0.5 },
   { x: 0.84, kind: 1, n: 2, len: 0.85 },
   { x: 0.885, kind: 0, n: 3, len: 1.1 },
   { x: 0.925, kind: 2, n: 2, len: 0.75 },
@@ -89,6 +102,7 @@ export class SankEngine {
   fluid: FlipFluid;
   world: BodyWorld;
   eco: Ecosystem;
+  reef!: Reef;
   fx: Effects;
   audio: SoftWater;
   digits: Body[] = [];
@@ -191,6 +205,42 @@ export class SankEngine {
     if (!this.phone) return H * (1 - home.fy);
     const [by, k] = home.rest;
     return (by === 'floor' ? this.floor : this.floor + (H - this.floor) * fill) + h * k;
+  }
+
+  /** a knock on the ice: everything held in it struggles for a moment */
+  private iceJolt = 0;
+
+  /** the fish, as many as the menu's Sea life asks for: a different mix every time */
+  spawnLife() {
+    // no two lone fish of a kind to start with
+    const picks = [...new Set(this.eco.pool)].sort(() => Math.random() - 0.5).slice(0, [8, 14, 22][scene.life]);
+    this.eco.spawnFish(false, [
+      // the ember is curious: it comes to say hello to the pointer
+      { species: 'ember', count: 1, mascot: true },
+      ...picks.map((species) => ({ species, count: 1 })),
+      { species: 'tetra', count: 9, school: 1 },
+      ...(scene.life ? [{ species: Math.random() < 0.5 ? 'sardine' : 'mackerel', count: 4 + scene.life * 4, school: 2 }] : []),
+    ]);
+    // the reference's blue fish are small
+    for (const f of this.eco.fish) if (f.species === 'tang') f.size *= 0.7;
+  }
+
+  private poolWinter = false;
+  /** which species a fish may turn into: common ones often, big visitors now and then, the cold-water ones in winter */
+  private setPool(winter: boolean) {
+    this.poolWinter = winter;
+    const pool = ['tang', 'angel', 'gold', 'tang', 'angel', 'gold'];
+    for (const d of FISH) {
+      if (d.school || (d.winter && !winter)) continue;
+      const n = d.winter ? 4 : d.rare ? 1 : 3;
+      for (let i = 0; i < n; i++) pool.push(d.id);
+    }
+    this.eco.pool = pool;
+  }
+
+  /** the reef's scale: like the crab's on a phone, like the rocks' on a desktop */
+  private reefScale() {
+    return this.phone ? (this.phone.unit / 0.89) * 1.2 : this.unitFor(this.W, this.H);
   }
 
   /** the scale the furniture is drawn at (1 = a 1582 × 868 tank) */
@@ -315,19 +365,32 @@ export class SankEngine {
     }
     this.eco.spawnPlants(PLANTS);
     for (const p of this.eco.plants) p.grow = 1;
-    this.eco.spawnFish(false, [
-      { species: 'tang', count: 6 },
-      { species: 'angel', count: 1 },
-      { species: 'tetra', count: 7, school: 1 },
-    ]);
-    // the reference's blue fish are small
-    for (const f of this.eco.fish) if (f.species === 'tang') f.size *= 0.7;
+    // the species catalogue: lone fish come from the pool, and change species when they swim off
+    for (const d of FISH) this.eco.catalog.set(d.id, { skin: () => paintSpecies(d), speed: d.speed, size: d.size ?? 1, irid: d.irid ?? 0.15 });
+    this.setPool(false);
+    this.spawnLife();
     const ck = ph ? ph.unit / 0.89 : 1;
     this.eco.addCrab(0.18, 1.9 * ck, 60 * ck);
+    this.eco.addCrab(0.64, 1.5 * ck, 90 * ck);
+    this.eco.addCrab(0.87, 1.7 * ck, 70 * ck);
+    // jellyfish, seahorses, coral, anemones, clams, starfish and shells
+    this.reef = new Reef(
+      this.renderer.groups,
+      (x, y, r) => this.fx.bubble(x, y, r),
+      this.renderer.overlay,
+      (x, y) => {
+        this.fx.splash(x, y, 18, 420, 30);
+        this.fluid.stir(x, y - 10, 40, 0, -260, 0.5);
+        this.eco.click(x, y - 40);
+        this.reef.startle(x, y, 0.6);
+      },
+    );
+    this.reef.layout(W, H, this.floor, this.reefScale());
 
     // the digits: real 3D type cut from Inter Bold's outlines
     const face = FACES.find((f) => f.family === 'Inter' && f.weight === 700)!;
-    const fontSize = ph ? 868 * ph.unit * 0.39 : H * 0.39;
+    // shortcut: sized so 8 letters fit across the tank; retune if WORD changes length a lot
+    const fontSize = Math.min(ph ? 868 * ph.unit * 0.39 : H * 0.39, W / (DIGITS.length * 1.3));
     for (let i = 0; i < DIGITS.length; i++) {
       const d = DIGITS[i];
       const tg = await typeGeometry(face.woff, { chars: [{ ch: d.ch, x: 0 }], baseline: 0, fontSize }, fontSize * 0.2, {
@@ -588,6 +651,7 @@ export class SankEngine {
     this.fluid.setBounds(W, H, this.floor);
     this.world.setBounds(W, H, this.floor);
     this.eco.layout(W, H, this.floor);
+    this.reef?.layout(W, H, this.floor, this.reefScale());
     const winter = this.winter;
     winter?.update(dt);
     const flow = winter ? winter.flow : 1;
@@ -606,7 +670,7 @@ export class SankEngine {
 
     const g = this.gEff;
     const energy = Math.sqrt(this.fluid.kinetic);
-    this.eco.update(dt * flow, {
+    const ecoCtx = {
       fluid: this.fluid,
       bodies: this.world.bodies,
       W,
@@ -618,7 +682,20 @@ export class SankEngine {
       gx: g.x,
       gy: g.y,
       waterOn: true,
-    });
+    };
+    this.eco.update(dt * flow, ecoCtx);
+    const cold = !!winter?.active && winter.phase !== 'thawing';
+    if (cold !== this.poolWinter) this.setPool(cold);
+    this.reef?.update(dt * flow, ecoCtx, this.eco.pace, this.eco.reveal, dt, this.winter);
+    // the cold: fish and crabs shiver as the ice closes in on them, and struggle when it is knocked
+    this.iceJolt = Math.max(0, this.iceJolt - dt * 1.5);
+    const fz = winter?.active && winter.phase !== 'breaking' && winter.phase !== 'broken' ? winter.freeze : 0;
+    if (fz > 0.02) {
+      const j = (fz < 0.98 ? 1.2 : 0) + this.iceJolt * 4;
+      const t = performance.now() / 1000;
+      for (const f of this.eco.fish) f.mesh.position.x += Math.sin(t * 41 + f.phase * 13) * j;
+      for (const cr of this.eco.crabs) cr.mesh.position.x += Math.sin(t * 37 + cr.home * 9) * j;
+    }
     // rising bubbles from behind the rocks and the plants, and air still
     // escaping from the sunken digits
     this.bubbleAcc += dt * 12 * flow;
@@ -783,6 +860,9 @@ export class SankEngine {
       if (winter?.impact(s)) continue;
       const k = clamp(s.speed / 2400, 0, 1.5);
       this.fx.splash(s.x, s.y, Math.round(14 + 60 * k), 500 + s.speed * 0.55, Math.min(s.size, 180));
+      // a splash frightens what is near it
+      this.eco.click(s.x, s.y - 40);
+      this.reef?.startle(s.x, s.y, 0.8);
       this.fx.burst(s.x, s.y - 30, Math.round(8 + 24 * k), Math.min(70, s.size * 0.4), 5);
       fluid.blast(s.x, s.y - 10, Math.min(160, 50 + s.size * 0.5), Math.min(900, s.speed * 0.25));
       this.audio.splash(s.size, s.speed);
@@ -869,6 +949,13 @@ export class SankEngine {
     this.renderer.setBackground(page, W, H);
     this.placeHint();
     if (turned) this.reshape();
+  }
+
+  /** redraw the page behind the water: its sky follows the time of day */
+  refreshPage() {
+    const page = new THREE.CanvasTexture(this.drawBackground(this.W, this.H));
+    page.colorSpace = THREE.NoColorSpace;
+    this.renderer.setBackground(page, this.W, this.H);
   }
 
   // ---------------------------------------------------------------- controls
@@ -1006,6 +1093,8 @@ export class SankEngine {
     const b = this.world.pick(p.x, p.y, this.phone ? 18 : 8);
     // in winter a click on the ice (or a piece held in it) knocks on it
     if (this.winter?.tap(p.x, p.y, b)) {
+      this.iceJolt = 1;
+      this.reef?.startle(p.x, p.y, 1);
       this.lastTouch = this.time;
       return true;
     }
@@ -1021,6 +1110,7 @@ export class SankEngine {
     }
     if (p.y < this.fluid.levelAt(p.x)) {
       this.eco.click(p.x, p.y);
+      this.reef?.startle(p.x, p.y, 1);
       this.fluid.blast(p.x, p.y, 60, 200);
       this.fx.burst(p.x, p.y, 6, 10, 3);
       this.audio.bubble();

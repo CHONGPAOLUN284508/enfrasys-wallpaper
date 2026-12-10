@@ -270,7 +270,7 @@ void main(){
 // ------------------------------------------------------------------ fish
 
 interface Fish {
-  species: Species;
+  species: string;
   skin: FishSkin;
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
@@ -292,6 +292,10 @@ interface Fish {
   school: number;
   mascot: boolean;
   away: number;
+  /** swimming off the side: -1 left, 1 right (0: at home); it comes back as another species */
+  leaving: number;
+  /** seconds until it may wander off */
+  roam: number;
 }
 
 const FISH_VERT = /* glsl */ `
@@ -390,7 +394,11 @@ export class Ecosystem {
   H = 1;
   time = 0;
   clicks: { x: number; y: number; t: number }[] = [];
-  private skins = new Map<Species, { skin: FishSkin; tex: THREE.CanvasTexture }>();
+  private skins = new Map<string, { skin: FishSkin; tex: THREE.CanvasTexture }>();
+  /** more species, painted on demand: a skin, a cruising speed, a size, how iridescent */
+  catalog = new Map<string, { skin: () => FishSkin & { bodyH?: number }; speed: number; size: number; irid: number }>();
+  /** the species a fish that swims off may come back as (repeat an id to make it likelier) */
+  pool: string[] = ['ember', 'tang', 'angel', 'gold'];
   private blades: THREE.Texture[];
   private groups: { seabed: THREE.Group; plantsBack: THREE.Group; plantsFront: THREE.Group; fish: THREE.Group; shadows: THREE.Group };
 
@@ -768,31 +776,91 @@ export class Ecosystem {
 
   // ---------------------------------------------------------------- fish
 
-  spawnFish(fromRight = true, set?: { species: Species; count: number; school?: number; mascot?: boolean }[]) {
+  private skinFor(species: string) {
+    let cached = this.skins.get(species);
+    if (!cached) {
+      const sk = this.catalog.get(species)?.skin() ?? paintFish(species as Species);
+      const tx = new THREE.CanvasTexture(sk.canvas);
+      tx.anisotropy = 4;
+      cached = { skin: sk, tex: tx };
+      this.skins.set(species, cached);
+    }
+    return cached;
+  }
+
+  private skinUniforms(species: string, skin: FishSkin, tex: THREE.Texture) {
+    const cat = this.catalog.get(species);
+    if (cat)
+      return {
+        uTex: { value: tex },
+        uTail: { value: skin.tailStart },
+        uAmp: { value: skin.ht * 0.03 },
+        uLen: { value: skin.len },
+        uIrid: { value: cat.irid },
+        uBodyH: { value: (skin as FishSkin & { bodyH?: number }).bodyH ?? 0.2 },
+      };
+    return {
+      uTex: { value: tex },
+      uTail: { value: skin.tailStart },
+      uAmp: { value: skin.ht * 0.03 },
+      uLen: { value: skin.len },
+      uIrid: { value: species === 'tetra' ? 1 : species === 'ember' ? 0.3 : species === 'tang' ? 0.35 : 0.1 },
+      // half the body's height as a fraction of the texture height
+      uBodyH: { value: species === 'angel' ? 0.125 : species === 'ember' ? 0.155 : 0.21 },
+    };
+  }
+
+  /** a fish that swam off comes back from the other side as another species */
+  private changeFish(fish: Fish, c: EcoContext) {
+    const others = this.pool.filter((sp) => sp !== fish.species);
+    const species = others.length ? others[Math.floor(Math.random() * others.length)] : fish.species;
+    const { skin, tex } = this.skinFor(species);
+    const u = this.skinUniforms(species, skin, tex);
+    for (const k of Object.keys(u) as (keyof typeof u)[]) fish.mat.uniforms[k].value = u[k].value;
+    fish.mesh.geometry.dispose();
+    fish.mesh.geometry = new THREE.PlaneGeometry(skin.len, skin.ht, 18, 1);
+    fish.species = species;
+    fish.skin = skin;
+    fish.speed = this.speedOf(species, false);
+    fish.size = this.sizeOf(species, false);
+    fish.beat = 8;
+    const fromLeft = Math.random() < 0.5;
+    fish.x = fromLeft ? -skin.len * fish.size * 0.5 : c.W + skin.len * fish.size * 0.5;
+    fish.y = this.floorY + rand(60, Math.max(80, (c.H - this.floorY) * 0.5));
+    fish.vx = fromLeft ? 120 : -120;
+    fish.vy = 0;
+    fish.facing = fish.scaleX = fromLeft ? 1 : -1;
+    fish.tx = rand(c.W * 0.3, c.W * 0.7);
+    fish.ty = fish.y;
+    fish.retarget = rand(3, 6);
+    fish.leaving = 0;
+    fish.roam = rand(25, 60);
+  }
+
+  private speedOf(species: string, mascot: boolean) {
+    const cat = this.catalog.get(species);
+    if (cat) return cat.speed * rand(0.85, 1.1);
+    return species === 'tetra' ? rand(70, 95) : mascot ? 58 : rand(42, 68);
+  }
+
+  private sizeOf(species: string, mascot: boolean) {
+    // fish scale with the tank so a small window is not a goldfish bowl
+    const tank = this.fishTank ?? Math.max(0.62, Math.min(1.1, Math.sqrt((this.W * (this.H - this.floorY)) / (1536 * 720))));
+    const cat = this.catalog.get(species);
+    return (mascot ? 1.25 : rand(0.85, 1.1)) * (species === 'tetra' ? 1.5 : 1.45) * tank * (cat?.size ?? 1);
+  }
+
+  spawnFish(fromRight = true, set?: { species: string; count: number; school?: number; mascot?: boolean }[]) {
     this.clearFish();
-    const add = (species: Species, count: number, school: number, mascot = false) => {
-      let cached = this.skins.get(species);
-      if (!cached) {
-        const sk = paintFish(species);
-        const tx = new THREE.CanvasTexture(sk.canvas);
-        tx.anisotropy = 4;
-        cached = { skin: sk, tex: tx };
-        this.skins.set(species, cached);
-      }
-      const { skin, tex } = cached;
+    const add = (species: string, count: number, school: number, mascot = false) => {
+      const { skin, tex } = this.skinFor(species);
       for (let i = 0; i < count; i++) {
         const mat = new THREE.ShaderMaterial({
           uniforms: {
-            uTex: { value: tex },
+            ...this.skinUniforms(species, skin, tex),
             uPhase: { value: 0 },
-            uTail: { value: skin.tailStart },
-            uAmp: { value: skin.ht * 0.03 },
-            uLen: { value: skin.len },
             uAlpha: { value: 0 },
-            uIrid: { value: species === 'tetra' ? 1 : species === 'ember' ? 0.3 : species === 'tang' ? 0.35 : 0.1 },
             uTime: { value: 0 },
-            // half the body's height as a fraction of the texture height
-            uBodyH: { value: species === 'angel' ? 0.125 : species === 'ember' ? 0.155 : 0.21 },
           },
           vertexShader: FISH_VERT,
           fragmentShader: FISH_FRAG,
@@ -804,9 +872,7 @@ export class Ecosystem {
         mesh.frustumCulled = false;
         mesh.renderOrder = 8 + this.fish.length;
         this.groups.fish.add(mesh);
-        // fish scale with the tank so a small window is not a goldfish bowl
-        const tank = this.fishTank ?? Math.max(0.62, Math.min(1.1, Math.sqrt((this.W * (this.H - this.floorY)) / (1536 * 720))));
-        const size = (mascot ? 1.25 : rand(0.85, 1.1)) * (species === 'tetra' ? 1.5 : 1.45) * tank;
+        const size = this.sizeOf(species, mascot);
         const fx = fromRight ? this.W - rand(20, 160) : rand(40, this.W - 40);
         this.fish.push({
           species,
@@ -820,7 +886,7 @@ export class Ecosystem {
           facing: fromRight ? -1 : 1,
           scaleX: fromRight ? -1 : 1,
           size,
-          speed: species === 'tetra' ? rand(70, 95) : mascot ? 58 : rand(42, 68),
+          speed: this.speedOf(species, mascot),
           tx: rand(80, this.W - 80),
           ty: this.floorY + rand(80, 300),
           retarget: rand(1, 4),
@@ -831,6 +897,8 @@ export class Ecosystem {
           school,
           mascot,
           away: 0,
+          leaving: 0,
+          roam: rand(15, 60),
         });
       }
     };
@@ -896,6 +964,16 @@ export class Ecosystem {
         fish.ty = rand(waterBot + 10, Math.max(waterBot + 20, waterTop - 10));
         fish.retarget = rand(2.5, 6);
       }
+      // now and then a lone fish swims off the side, to come back as another
+      if (!fish.mascot && fish.school < 0 && !fish.leaving && this.pace > 0.5) {
+        fish.roam -= dt;
+        if (fish.roam <= 0) fish.leaving = fish.x < c.W / 2 ? -1 : 1;
+      }
+      if (fish.leaving) {
+        fish.tx = fish.leaving > 0 ? c.W + 400 : -400;
+        fish.ty = fish.y;
+        fish.retarget = 1;
+      }
       let tx = fish.tx;
       let ty = fish.ty;
       // the mascot comes to say hello when the water is calm
@@ -943,8 +1021,22 @@ export class Ecosystem {
       // keep inside the water and off the glass
       if (fish.y > waterTop) ay -= (fish.y - waterTop) * 9;
       if (fish.y < waterBot) ay += (waterBot - fish.y) * 9;
-      if (fish.x < 40) ax += (40 - fish.x) * 8;
-      if (fish.x > c.W - 40) ax -= (fish.x - (c.W - 40)) * 8;
+      if (!fish.leaving) {
+        if (fish.x < 40) ax += (40 - fish.x) * 8;
+        if (fish.x > c.W - 40) ax -= (fish.x - (c.W - 40)) * 8;
+      }
+      // a hand coming close: dart aside (the mascot is curious instead)
+      if (!fish.mascot && c.pointer.inside) {
+        const ox = fish.x - c.pointer.x;
+        const oy = fish.y - c.pointer.y;
+        const d = Math.hypot(ox, oy);
+        if (d < 140) {
+          const k = (1 - d / 140) * 1400;
+          ax += (ox / (d + 1)) * k;
+          ay += (oy / (d + 1)) * k * 0.7;
+          fish.panic = Math.max(fish.panic, 0.4 * (1 - d / 140));
+        }
+      }
       // avoid floating UI pieces
       for (const b of c.bodies) {
         // a piece far behind (the back layer) does not get in the way
@@ -988,7 +1080,9 @@ export class Ecosystem {
         // stranded while draining: sink to the floor
         fish.y = Math.max(this.floorY + 10, fish.y - 80 * dt);
       }
-      fish.x = clamp(fish.x, 10, c.W - 10);
+      const off = fish.skin.len * fish.size * 0.6;
+      if (fish.leaving && (fish.x < -off || fish.x > c.W + off)) this.changeFish(fish, c);
+      if (!fish.leaving) fish.x = clamp(fish.x, 10, c.W - 10);
       fish.y = clamp(fish.y, this.floorY + 8, c.H - 10);
 
       // ---- facing and turning
@@ -1092,6 +1186,13 @@ export class Ecosystem {
           cr.clawT = 0.9;
         }
       }
+    }
+    // a hand reaching down to it: claws up, and it scuttles off
+    const p = c.pointer;
+    if (cr.active && p.inside && cr.clawT <= 0 && Math.abs(p.x - cr.x) < 70 * cr.scale && p.y < this.floorY + 90 * cr.scale) {
+      cr.claw = 1;
+      cr.clawT = 1;
+      cr.target = clamp(cr.x + (cr.x > p.x ? 150 : -150), 60, c.W - 60);
     }
     // a hard shake knocks it over a little: it scuttles
     if (c.shake > 9000 && Math.random() < dt * 2) cr.target = clamp(cr.x + rand(-120, 120), 60, c.W - 60);

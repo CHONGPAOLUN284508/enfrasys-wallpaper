@@ -1,3 +1,5 @@
+import { currentSeason, sky } from './ambience';
+
 /** the words (?eye=…&h1=…&sub1=…&sub2=… swap them: films use it for their title shots) */
 function pageWords() {
   const q = new URLSearchParams(location.search);
@@ -16,18 +18,49 @@ function backdrop(W: number, H: number, pr: number) {
   c.height = Math.ceil(H * pr);
   const ctx = c.getContext('2d')!;
   ctx.scale(pr, pr);
-  // near-black with a faint cool glow behind the headline
+  // the sky for the time of day (see ambience.ts)
+  const sk = sky();
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#121416');
-  bg.addColorStop(0.55, '#0d0f10');
-  bg.addColorStop(1, '#0a0b0c');
+  bg.addColorStop(0, sk.stops[0]);
+  bg.addColorStop(0.55, sk.stops[1]);
+  bg.addColorStop(1, sk.stops[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-  const glow = ctx.createRadialGradient(W * 0.5, H * 0.22, 0, W * 0.5, H * 0.22, W * 0.55);
-  glow.addColorStop(0, 'rgba(70,86,96,0.16)');
-  glow.addColorStop(1, 'rgba(70,86,96,0)');
+  const g = sk.glow;
+  const glow = ctx.createRadialGradient(W * g.x, H * g.y, 0, W * g.x, H * g.y, W * g.r);
+  glow.addColorStop(0, `rgba(${g.color},${sk.stars ? 0.16 : 0.45})`);
+  glow.addColorStop(1, `rgba(${g.color},0)`);
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
+  if (sk.stars) {
+    for (let i = 0; i < (W * H) / 9000; i++) {
+      ctx.fillStyle = `rgba(230,236,245,${(0.15 + Math.random() * 0.55).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(Math.random() * W, Math.random() * H * 0.6, Math.random() * 1.1 + 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (sk.disc) {
+    const d = sk.disc;
+    const r = Math.min(W, H) * d.r * 2;
+    const halo = ctx.createRadialGradient(W * d.x, H * d.y, r * 0.8, W * d.x, H * d.y, r * 4);
+    halo.addColorStop(0, `rgba(${d.color},0.35)`);
+    halo.addColorStop(1, `rgba(${d.color},0)`);
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `rgb(${d.color})`;
+    ctx.beginPath();
+    ctx.arc(W * d.x, H * d.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (currentSeason() === 'rainy') {
+    // rain clouds: a grey veil, heaviest at the top
+    const veil = ctx.createLinearGradient(0, 0, 0, H);
+    veil.addColorStop(0, 'rgba(58,64,72,0.72)');
+    veil.addColorStop(1, 'rgba(58,64,72,0.35)');
+    ctx.fillStyle = veil;
+    ctx.fillRect(0, 0, W, H);
+  }
   // a faint grain so the dark does not band
   const img = ctx.getImageData(0, 0, c.width, c.height);
   for (let i = 0; i < img.data.length; i += 4) {
@@ -58,7 +91,7 @@ export function drawPage(W: number, H: number, pr: number, unit: number, at: (f:
   const u = unit;
   const spacing = (px: number) => letterSpacing(ctx, px);
   // the small spaced line above: canvas adds the spacing after every letter, so shift by half of one to stay centred
-  ctx.fillStyle = '#6fe6d6';
+  ctx.fillStyle = sky().eye;
   ctx.font = `600 ${16 * u}px Inter`;
   const ls = 0.34 * 16 * u;
   spacing(ls);
@@ -67,7 +100,7 @@ export function drawPage(W: number, H: number, pr: number, unit: number, at: (f:
   ctx.fillStyle = '#f4f5f6';
   ctx.font = `italic 400 ${100 * u}px 'Instrument Serif'`;
   spacing(-0.012 * 100 * u);
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
   ctx.shadowBlur = 18 * u;
   ctx.fillText(h1, W / 2, at(0.282));
   ctx.shadowBlur = 0;
@@ -95,8 +128,12 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   const { eye, h1, sub1, sub2 } = pageWords();
   const { c, ctx } = backdrop(W, H, pr);
   const avail = Math.max(40, bottom - top);
+  // ?titleAt=0.25: the words centred a quarter of the way across, so one page
+  // spread over two screens keeps them off the gap between the screens
+  const at = Number(new URLSearchParams(location.search).get('titleAt'));
+  const cx = W * (at > 0 && at < 1 ? at : 0.5);
   const pad = Math.max(16, W * 0.06);
-  const room = W - 2 * pad;
+  const room = 2 * Math.min(cx, W - cx) - 2 * pad;
   const widthAt = (font: string, ls: number, text: string) => {
     ctx.font = font;
     letterSpacing(ctx, ls);
@@ -131,23 +168,23 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   const y0 = top + Math.max(0, avail - block) * 0.5 + ef * 0.75;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#6fe6d6';
+  ctx.fillStyle = sky().eye;
   ctx.font = `600 ${ef}px Inter`;
   const ls = 0.34 * ef;
   letterSpacing(ctx, ls);
-  ctx.fillText(eye.toUpperCase(), W / 2 + ls / 2, y0);
+  ctx.fillText(eye.toUpperCase(), cx + ls / 2, y0);
   ctx.fillStyle = '#f4f5f6';
   ctx.font = h1Font(hf);
   letterSpacing(ctx, -0.012 * hf);
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
   ctx.shadowBlur = 0.18 * hf;
   const y1 = y0 + gapH;
-  ctx.fillText(h1, W / 2, y1);
+  ctx.fillText(h1, cx, y1);
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(228,233,236,0.9)';
   ctx.font = subFont(sf);
   letterSpacing(ctx, -0.006 * sf);
   let y = y1 + gapS;
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, (y = y1 + gapS + i * lineS)));
+  lines.forEach((l, i) => ctx.fillText(l, cx, (y = y1 + gapS + i * lineS)));
   return { canvas: c, wordsBottom: y + sf * 0.3, headline: hf };
 }

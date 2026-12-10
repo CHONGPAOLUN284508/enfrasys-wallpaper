@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { Glyph } from '../ui/icons';
 import type { WinterControls } from './GlassPanel';
 import type { MotionState } from './PhoneMotion';
+import { SEASONS, TIMES, type Scene } from './ambience';
 
 /** what window.sank.menu drives (and the tests read) */
 export interface PhoneMenuApi {
@@ -24,7 +25,12 @@ export interface PhoneControls {
   act: (a: string) => void;
   setSound: (on: boolean) => void;
   setFreeze: (p: number) => void;
+  /** the light, the weather and the life in the tank */
+  scene: Scene;
+  setScene: (patch: Partial<Scene>) => void;
 }
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 const LINKS = ['Explore', 'Experiments', 'Gallery', 'Docs'];
 
@@ -169,6 +175,38 @@ export function PhoneMenu({
           </svg>
         </button>
         <div className="lv-menu-ctl" role="group" aria-label="Aqua controls">
+          <div className="lv-menu-sec">Light</div>
+          <div className="lv-menu-grid">
+            {(['auto', ...TIMES] as const).map((t) => (
+              <button key={t} className={`lv-menu-b${c.scene.time === t ? ' on' : ''}`} data-ctl={`time-${t}`} aria-pressed={c.scene.time === t} onClick={() => c.setScene({ time: t })}>
+                {t === 'auto' ? 'Clock' : cap(t)}
+              </button>
+            ))}
+          </div>
+          <div className="lv-menu-sec">Weather</div>
+          <div className="lv-menu-grid">
+            {(['random', ...SEASONS] as const).map((t) => (
+              <button key={t} className={`lv-menu-b${c.scene.season === t ? ' on' : ''}`} data-ctl={`season-${t}`} aria-pressed={c.scene.season === t} onClick={() => c.setScene({ season: t })}>
+                {cap(t)}
+              </button>
+            ))}
+          </div>
+          <div className="lv-menu-sec">Sea life</div>
+          <div className="lv-menu-grid">
+            {(['Few', 'Normal', 'Lots'] as const).map((l, i) => (
+              <button key={l} className={`lv-menu-b${c.scene.life === i ? ' on' : ''}`} data-ctl={`life-${i}`} aria-pressed={c.scene.life === i} onClick={() => c.setScene({ life: i as Scene['life'] })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <div className="lv-menu-row">
+            <button className={`lv-menu-b${c.scene.birds ? ' on' : ''}`} data-ctl="birds" aria-pressed={c.scene.birds} onClick={() => c.setScene({ birds: !c.scene.birds })}>
+              Birds {c.scene.birds ? 'on' : 'off'}
+            </button>
+            <button className="lv-menu-b" data-ctl="newfish" onClick={run('newfish')}>
+              New fish
+            </button>
+          </div>
           <div className="lv-menu-sec">Play</div>
           <div className="lv-menu-grid">
             <button className="lv-menu-b" data-ctl="wave" onClick={run('wave')}>
