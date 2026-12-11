@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EcoContext } from '../engine/eco/Ecosystem';
-import { Critters } from './Critters';
+import { Critters, SHEET_INFO, drawSheet } from './Critters';
 
 /**
  * More life in the tank, beside the Ecosystem's fish, crabs and plants:
@@ -75,6 +75,14 @@ function seeded(seed: number) {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** draw the frame at `at` (0..1 through its frames) of a thing's rendered sheet
+ * (`<kind>-<colour>`); false when there is none or it is still loading */
+function sheet(t: Thing, at: number) {
+  const look = `${t.kind}-${hex(t.color)}`;
+  const n = SHEET_INFO[look]?.frames ?? 0;
+  return n > 0 && drawSheet(t.ctx, t.canvas.width, t.canvas.height, look, Math.floor(at * n));
 }
 
 // ---------------------------------------------------------------- painting (canvas px, y down)
@@ -750,7 +758,8 @@ export class Reef {
           m.position.set(t.x, t.y, 0);
           m.rotation.z = clamp(-t.vx * 0.004, -0.35, 0.35);
           if (t.frame++ % 2 === 0) {
-            paintJelly(t.ctx, t.canvas.width, t.canvas.height, pulse, this.time, t.color, clamp(-t.vx * 0.006, -0.4, 0.4));
+            // the 3D render's beat (tools/blender/reef3d.py), or the drawing while it loads
+            if (!sheet(t, cyc)) paintJelly(t.ctx, t.canvas.width, t.canvas.height, pulse, this.time, t.color, clamp(-t.vx * 0.006, -0.4, 0.4));
             t.tex.needsUpdate = true;
           }
           break;
@@ -795,7 +804,10 @@ export class Reef {
           c.fluid.velocityAt(t.x, this.floor + t.h * k * 0.8, v);
           m.position.set(t.x, this.floor - 8 * k, 0);
           if (t.frame++ % 2 === 0) {
-            paintAnemone(t.ctx, t.canvas.width, t.canvas.height, t.open, this.time * pace, clamp(v.x * 0.0015, -0.5, 0.5), t.color);
+            // open: the tentacles rock (8 frames); closing: 4 steps
+            const shut = t.open > 0.86 ? -1 : clamp(Math.round((0.72 - t.open) / 0.24), 0, 3);
+            if (!sheet(t, shut < 0 ? ((this.time * pace * 0.25 + t.seed) % 1) * (8 / 12) : (8.5 + shut) / 12))
+              paintAnemone(t.ctx, t.canvas.width, t.canvas.height, t.open, this.time * pace, clamp(v.x * 0.0015, -0.5, 0.5), t.color);
             t.tex.needsUpdate = true;
           }
           break;
@@ -812,7 +824,7 @@ export class Reef {
           t.open += (want - t.open) * Math.min(1, dt * (want < t.open && t.react > 0.4 ? 12 : 1.2));
           m.position.set(t.x, this.floor - 10 * k, 0);
           if (Math.abs(prev - t.open) > 0.003 || t.frame === 0) {
-            paintClam(t.ctx, t.canvas.width, t.canvas.height, t.open, t.color);
+            if (!sheet(t, (Math.round(clamp(t.open / 0.85, 0, 1) * 5) + 0.5) / 6)) paintClam(t.ctx, t.canvas.width, t.canvas.height, t.open, t.color);
             t.tex.needsUpdate = true;
             t.frame = 1;
           }
@@ -950,8 +962,14 @@ export class Reef {
     // flippers flap, heads lift and look about
     const pose = penguin ? Math.max(t.pose * (0.5 + 0.5 * Math.sin(this.clock * 18)), t.mode !== 'ice' ? 0.5 + 0.5 * Math.sin(this.clock * 10) : 0) : Math.max(t.pose, 0.35 + 0.35 * Math.sin(this.clock * 0.6 + t.seed * 9));
     if (t.frame++ % 3 === 0) {
-      if (penguin) paintPenguin(t.ctx, t.canvas.width, t.canvas.height, pose);
-      else paintSeal(t.ctx, t.canvas.width, t.canvas.height, pose, t.kind === 'seal', t.kind === 'walrus');
+      const W = t.canvas.width;
+      const H = t.canvas.height;
+      const n = SHEET_INFO[t.kind]?.frames ?? 0;
+      // the 3D render of this pose (tools/blender/polar.py), or the drawing while it loads
+      if (!n || !drawSheet(t.ctx, W, H, t.kind, Math.round(pose * (n - 1)))) {
+        if (penguin) paintPenguin(t.ctx, W, H, pose);
+        else paintSeal(t.ctx, W, H, pose, t.kind === 'seal', t.kind === 'walrus');
+      }
       t.tex.needsUpdate = true;
     }
     t.react = Math.max(0, t.react - dt * 0.5);

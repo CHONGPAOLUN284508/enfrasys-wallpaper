@@ -1,0 +1,345 @@
+{
+ "albatross": {
+  "cols": 4,
+  "frames": 12,
+  "h": 435,
+  "rows": 3,
+  "w": 462
+ },
+ "anemone-8ce6be": {
+  "cols": 4,
+  "frames": 12,
+  "h": 350,
+  "rows": 3,
+  "w": 325
+ },
+ "anemone-ff7896": {
+  "cols": 4,
+  "frames": 12,
+  "h": 400,
+  "rows": 3,
+  "w": 375
+ },
+ "anemone-ffaa5a": {
+  "cols": 4,
+  "frames": 12,
+  "h": 400,
+  "rows": 3,
+  "w": 375
+ },
+ "bear": {
+  "cols": 4,
+  "frames": 14,
+  "h": 260,
+  "rows": 4,
+  "w": 425
+ },
+ "beluga": {
+  "cols": 4,
+  "frames": 12,
+  "h": 260,
+  "rows": 3,
+  "w": 650
+ },
+ "blueLobster": {
+  "cols": 4,
+  "frames": 12,
+  "h": 100,
+  "rows": 3,
+  "w": 225
+ },
+ "clam-cdbed7": {
+  "cols": 4,
+  "frames": 6,
+  "h": 200,
+  "rows": 2,
+  "w": 275
+ },
+ "clam-e6cdb4": {
+  "cols": 4,
+  "frames": 6,
+  "h": 185,
+  "rows": 2,
+  "w": 250
+ },
+ "clown": {
+  "cols": 1,
+  "frames": 1,
+  "h": 97,
+  "rows": 1,
+  "w": 160
+ },
+ "cormorant": {
+  "cols": 4,
+  "frames": 12,
+  "h": 250,
+  "rows": 3,
+  "w": 250
+ },
+ "crab": {
+  "cols": 4,
+  "frames": 12,
+  "h": 150,
+  "rows": 3,
+  "w": 240
+ },
+ "cuttle": {
+  "cols": 4,
+  "frames": 8,
+  "h": 110,
+  "rows": 2,
+  "w": 250
+ },
+ "dolphin": {
+  "cols": 4,
+  "frames": 12,
+  "h": 238,
+  "rows": 3,
+  "w": 525
+ },
+ "eagle": {
+  "cols": 4,
+  "frames": 12,
+  "h": 230,
+  "rows": 3,
+  "w": 425
+ },
+ "fox": {
+  "cols": 4,
+  "frames": 12,
+  "h": 142,
+  "rows": 3,
+  "w": 225
+ },
+ "garden": {
+  "cols": 4,
+  "frames": 12,
+  "h": 165,
+  "rows": 3,
+  "w": 55
+ },
+ "garden2": {
+  "cols": 4,
+  "frames": 12,
+  "h": 165,
+  "rows": 3,
+  "w": 55
+ },
+ "goose": {
+  "cols": 4,
+  "frames": 12,
+  "h": 345,
+  "rows": 3,
+  "w": 300
+ },
+ "gull": {
+  "cols": 4,
+  "frames": 12,
+  "h": 328,
+  "rows": 3,
+  "w": 268
+ },
+ "hermit": {
+  "cols": 4,
+  "frames": 12,
+  "h": 100,
+  "rows": 3,
+  "w": 115
+ },
+ "humpback": {
+  "cols": 4,
+  "frames": 12,
+  "h": 420,
+  "rows": 3,
+  "w": 1050
+ },
+ "jelly-78d2ff": {
+  "cols": 4,
+  "frames": 12,
+  "h": 410,
+  "rows": 3,
+  "w": 280
+ },
+ "jelly-af8cff": {
+  "cols": 4,
+  "frames": 12,
+  "h": 410,
+  "rows": 3,
+  "w": 280
+ },
+ "jelly-ff8ccd": {
+  "cols": 4,
+  "frames": 12,
+  "h": 410,
+  "rows": 3,
+  "w": 280
+ },
+ "kingfisher": {
+  "cols": 4,
+  "frames": 12,
+  "h": 152,
+  "rows": 3,
+  "w": 148
+ },
+ "lobster": {
+  "cols": 4,
+  "frames": 12,
+  "h": 105,
+  "rows": 3,
+  "w": 240
+ },
+ "manta": {
+  "cols": 4,
+  "frames": 12,
+  "h": 312,
+  "rows": 3,
+  "w": 575
+ },
+ "moray": {
+  "cols": 4,
+  "frames": 12,
+  "h": 172,
+  "rows": 3,
+  "w": 475
+ },
+ "narwhal": {
+  "cols": 4,
+  "frames": 12,
+  "h": 280,
+  "rows": 3,
+  "w": 700
+ },
+ "nautilus": {
+  "cols": 4,
+  "frames": 6,
+  "h": 150,
+  "rows": 2,
+  "w": 165
+ },
+ "nudiA": {
+  "cols": 4,
+  "frames": 6,
+  "h": 60,
+  "rows": 2,
+  "w": 135
+ },
+ "nudiB": {
+  "cols": 4,
+  "frames": 6,
+  "h": 50,
+  "rows": 2,
+  "w": 115
+ },
+ "octopus": {
+  "cols": 4,
+  "frames": 12,
+  "h": 295,
+  "rows": 3,
+  "w": 275
+ },
+ "orca": {
+  "cols": 4,
+  "frames": 12,
+  "h": 330,
+  "rows": 3,
+  "w": 825
+ },
+ "owl": {
+  "cols": 4,
+  "frames": 12,
+  "h": 410,
+  "rows": 3,
+  "w": 325
+ },
+ "pelican": {
+  "cols": 4,
+  "frames": 12,
+  "h": 300,
+  "rows": 3,
+  "w": 365
+ },
+ "penguin": {
+  "cols": 4,
+  "frames": 12,
+  "h": 320,
+  "rows": 3,
+  "w": 225
+ },
+ "puffer": {
+  "cols": 4,
+  "frames": 12,
+  "h": 160,
+  "rows": 3,
+  "w": 160
+ },
+ "purpleUrchin": {
+  "cols": 4,
+  "frames": 6,
+  "h": 85,
+  "rows": 2,
+  "w": 100
+ },
+ "seal": {
+  "cols": 4,
+  "frames": 12,
+  "h": 200,
+  "rows": 3,
+  "w": 400
+ },
+ "sealion": {
+  "cols": 4,
+  "frames": 12,
+  "h": 288,
+  "rows": 3,
+  "w": 575
+ },
+ "shrimp": {
+  "cols": 4,
+  "frames": 6,
+  "h": 70,
+  "rows": 2,
+  "w": 110
+ },
+ "squid": {
+  "cols": 4,
+  "frames": 8,
+  "h": 130,
+  "rows": 2,
+  "w": 300
+ },
+ "sting": {
+  "cols": 4,
+  "frames": 12,
+  "h": 202,
+  "rows": 3,
+  "w": 375
+ },
+ "tern": {
+  "cols": 4,
+  "frames": 12,
+  "h": 272,
+  "rows": 3,
+  "w": 208
+ },
+ "turtle": {
+  "cols": 4,
+  "frames": 12,
+  "h": 230,
+  "rows": 3,
+  "w": 375
+ },
+ "urchin": {
+  "cols": 4,
+  "frames": 6,
+  "h": 100,
+  "rows": 2,
+  "w": 115
+ },
+ "walrus": {
+  "cols": 4,
+  "frames": 12,
+  "h": 338,
+  "rows": 3,
+  "w": 675
+ }
+}

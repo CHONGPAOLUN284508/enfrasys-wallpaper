@@ -396,9 +396,11 @@ export class Ecosystem {
   H = 1;
   time = 0;
   clicks: { x: number; y: number; t: number }[] = [];
-  private skins = new Map<string, { skin: FishSkin; tex: THREE.CanvasTexture; baked: number }>();
+  private skins = new Map<string, { skin: FishSkin; tex: THREE.CanvasTexture<HTMLCanvasElement | HTMLImageElement>; baked: number }>();
   /** skins rendered in Blender (tools/blender/fish.py), by species: laid over the painted ones once loaded */
   bakedSkins = new Map<string, string>();
+  /** draws a crab's frame from rendered images (phase: its walk, claw: 0..1 raised, time: s); false paints it */
+  crabSheet: ((ctx: CanvasRenderingContext2D, w: number, h: number, phase: number, claw: number, time: number) => boolean) | null = null;
   /** more species, painted on demand: a skin, a cruising speed, a size, how iridescent */
   catalog = new Map<string, { skin: () => FishSkin & { bodyH?: number }; speed: number; size: number; irid: number }>();
   /** the species a fish that swims off may come back as (repeat an id to make it likelier) */
@@ -524,6 +526,19 @@ export class Ecosystem {
   }
 
   // ---------------------------------------------------------------- plants
+
+  /** swap the painted plant textures for images (ribbon, feather, round: base at the bottom) as they load */
+  setBladeImages(urls: Record<string, string>) {
+    (['ribbon', 'feather', 'round'] as const).forEach((k, i) => {
+      if (!urls[k]) return;
+      const img = new Image();
+      img.onload = () => {
+        this.blades[i].image = img;
+        this.blades[i].needsUpdate = true;
+      };
+      img.src = urls[k];
+    });
+  }
 
   spawnPlants(custom?: PlantSpot[]) {
     this.clearPlants();
@@ -784,7 +799,7 @@ export class Ecosystem {
     let cached = this.skins.get(species);
     if (!cached) {
       const sk = this.catalog.get(species)?.skin() ?? paintFish(species as Species);
-      const tx = new THREE.CanvasTexture(sk.canvas);
+      const tx = new THREE.CanvasTexture<HTMLCanvasElement | HTMLImageElement>(sk.canvas);
       tx.anisotropy = 4;
       const entry = (cached = { skin: sk, tex: tx, baked: 0 });
       this.skins.set(species, entry);
@@ -792,11 +807,8 @@ export class Ecosystem {
       if (url) {
         const img = new Image();
         img.onload = () => {
-          // same size and outline as the drawing: paint the render over it
-          const c = sk.canvas.getContext('2d')!;
-          c.setTransform(1, 0, 0, 1, 0, 0);
-          c.clearRect(0, 0, sk.canvas.width, sk.canvas.height);
-          c.drawImage(img, 0, 0, sk.canvas.width, sk.canvas.height);
+          // same layout as the drawing at twice its resolution: use the render itself, sharp
+          tx.image = img;
           tx.needsUpdate = true;
           entry.baked = 1;
           for (const f of this.fish) if (f.species === species) f.mat.uniforms.uBaked.value = 1;
@@ -1229,7 +1241,8 @@ export class Ecosystem {
     cr.mesh.position.set(cr.x, y, 0);
     cr.frame++;
     if (cr.frame % 2 === 0) {
-      paintCrab(cr.ctx, cr.canvas.width, cr.canvas.height, cr.phase, cr.claw * (0.6 + 0.4 * Math.sin(this.time * 9)) + 0.15 * Math.sin(this.time * 1.3 + cr.home), cr.canvas.width / 96);
+      if (!this.crabSheet?.(cr.ctx, cr.canvas.width, cr.canvas.height, cr.phase, cr.claw, this.time + cr.home))
+        paintCrab(cr.ctx, cr.canvas.width, cr.canvas.height, cr.phase, cr.claw * (0.6 + 0.4 * Math.sin(this.time * 9)) + 0.15 * Math.sin(this.time * 1.3 + cr.home), cr.canvas.width / 96);
       cr.tex.needsUpdate = true;
     }
     (cr.mesh.material as THREE.MeshBasicMaterial).opacity = cr.alpha;

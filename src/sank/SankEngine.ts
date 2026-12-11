@@ -5,7 +5,7 @@ import { FlipFluid, type FluidObstacle } from '../engine/fluid/FlipFluid';
 import { BodyWorld, PX, type Body } from '../engine/physics/Bodies';
 import { AquaRenderer } from '../engine/render/AquaRenderer';
 import { WindowManager } from '../engine/WindowManager';
-import { hullSamples, plateGeometry, typeGeometry } from '../engine/render/geometry';
+import { hullSamples, typeGeometry } from '../engine/render/geometry';
 import { Ecosystem, type PlantSpot } from '../engine/eco/Ecosystem';
 import { Effects } from '../engine/fx/Effects';
 import { FACES } from '../styles/fonts';
@@ -14,10 +14,13 @@ import { drawPage, drawPhonePage, PHONE_BAR } from './page';
 
 /** the fish skins rendered in Blender, by species id */
 const BAKED_FISH = import.meta.glob('../assets/fish/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+/** the water plants rendered in Blender (tools/blender/plants.py) */
+const BAKED_PLANTS = import.meta.glob('../assets/plants/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const fileKey = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 import { Reef } from './Reef';
+import { SHEET_INFO, drawSheet } from './Critters';
 import { FISH, paintSpecies } from './species';
 import { scene, sunSide } from './ambience';
-import { cardPrint, ctaPrint } from './extras';
 import type { WinterMode } from './winter/Winter';
 
 /**
@@ -439,7 +442,11 @@ export class SankEngine {
     // the species catalogue: lone fish come from the pool, and change species when they swim off
     for (const d of FISH) this.eco.catalog.set(d.id, { skin: () => paintSpecies(d), speed: d.speed, size: d.size ?? 1, irid: d.irid ?? 0.15 });
     // their Blender renders (tools/blender/fish.py), laid over the drawings as they load
-    for (const [path, url] of Object.entries(BAKED_FISH)) this.eco.bakedSkins.set(path.slice(path.lastIndexOf('/') + 1, -'.webp'.length), url);
+    for (const [path, url] of Object.entries(BAKED_FISH)) this.eco.bakedSkins.set(fileKey(path), url);
+    this.eco.setBladeImages(Object.fromEntries(Object.entries(BAKED_PLANTS).map(([path, url]) => [fileKey(path), url])));
+    // the sand crabs' rendered walk (frames 0-7) and claws up, snapping (8-11)
+    this.eco.crabSheet = (ctx, w, h, phase, claw, time) =>
+      !!SHEET_INFO.crab && drawSheet(ctx, w, h, 'crab', claw > 0.35 ? 8 + (Math.floor(time * 6) % 4) : ((phase * 1.4) / (Math.PI * 2)) * 8);
     this.setPool(false);
     this.spawnLife();
     const ck = ph ? ph.unit / 0.89 : 1;
@@ -515,7 +522,6 @@ export class SankEngine {
       (b.userData as Record<string, unknown>).layer = 'mid';
       this.digits.push(b);
     }
-    await this.buildExtras();
 
     // water, already in: the surface starts piled up against both walls and
     // falls into a lively first slosh, then settles into gentle waves
@@ -546,95 +552,6 @@ export class SankEngine {
   private warmup() {
     this.fluid.computeLevel();
     this.renderFrame(0);
-  }
-
-  /** a call to action floating at the front, and a card that sank behind */
-  private async buildExtras() {
-    const W = this.W;
-    const H = this.H;
-    const u = this.unitFor(W, H);
-    const pr = Math.max(this.prOverride ?? 0, Math.min(3, this.renderer.pr * 1.5));
-    const level = this.floor + (H - this.floor) * this.fill;
-    const add = (o: {
-      id: string;
-      w: number;
-      h: number;
-      r: number;
-      depth: number;
-      fx: number;
-      y: number;
-      density: number;
-      layer: 'front' | 'back';
-      rest: Rest;
-      mat: string;
-      color?: THREE.Color;
-      print: HTMLCanvasElement;
-      angle: number;
-    }) => {
-      const tex = new THREE.CanvasTexture(o.print);
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.anisotropy = 4;
-      const b = this.world.add(
-        {
-          id: o.id,
-          kind: o.layer === 'front' ? 'button' : 'card',
-          w: o.w,
-          h: o.h,
-          homeX: o.fx * W,
-          homeY: o.y,
-          density: o.density,
-          radius: o.r,
-          friction: 0.4,
-          restitution: 0.12,
-          // floating pieces ride the water without pushing it aside (a flat
-          // pill carries a film of water that would read as the surface)
-          fluidCore: 0,
-        },
-        true,
-      );
-      if (o.layer === 'back') {
-        // a sinking card goes down bottom edge first and lands face up
-        const ballast = 0.5;
-        b.collider.setDensity(o.density * (1 - ballast));
-        const bm = o.density * b.collider.volume() * ballast;
-        const off = (o.h / PX) * 0.32;
-        b.rb.setAdditionalMassProperties(bm, { x: 0, y: -off }, bm * off * off * 0.3, true);
-      }
-      if (o.layer === 'front') {
-        // a buoy: weight low in the pill keeps its face up
-        const ballast = 0.7;
-        b.collider.setDensity(o.density * (1 - ballast));
-        const bm = o.density * b.collider.volume() * ballast;
-        const off = (o.h / PX) * 0.4;
-        b.rb.setAdditionalMassProperties(bm, { x: 0, y: -off }, bm * off * off * 0.3, true);
-        b.rb.setAngularDamping(9);
-      }
-      const mem = o.layer === 'front' ? 0x0008 : 0x0001;
-      b.collider.setCollisionGroups((mem << 16) | (mem | 0x0004));
-      b.rb.setRotation(o.angle, true);
-      b.angle = o.angle;
-      b.z = 10 + this.extras.length;
-      b.userData = { solid: 1, tiltX: 0, tiltY: 0, glint: 0, wet: 0, opacity: 1, spin: 0, home: { fx: o.fx, fy: 1 - o.y / H, angle: o.angle, rest: o.rest }, layer: o.layer } as unknown as Record<string, unknown>;
-      this.renderer.addSolid(b, {
-        geometry: plateGeometry(o.w, o.h, o.r, o.depth),
-        mat: o.mat,
-        depth: o.depth,
-        layer: o.layer,
-        color: o.color,
-        print: tex,
-        alwaysSolid: true,
-      });
-      this.extras.push(b);
-    };
-    // the call to action floats: a pill of white lacquer riding the waves
-    const bw = Math.round(250 * u);
-    const bh = Math.round(64 * u);
-    add({ id: 'cta', w: bw, h: bh, r: bh / 2, depth: 22 * u, fx: 0.625, y: level + bh * 0.1, density: 0.58, layer: 'front', rest: ['level', 0.1], mat: 'ivory', color: new THREE.Color(0xf1f2f4), print: ctaPrint(bw, bh, u, pr), angle: 0.04 });
-    // the card sank: it settles on the rocks behind the digits
-    const cw = Math.round(296 * u);
-    const ch = Math.round(196 * u);
-    const cr = 20 * u;
-    add({ id: 'card', w: cw, h: ch, r: cr, depth: 12 * u, fx: 0.355, y: this.floor + ch * 0.9, density: 1.25, layer: 'back', rest: ['floor', 0.9], mat: 'photo', print: await cardPrint(cw, ch, cr, u, pr), angle: -0.12 });
   }
 
   // ---------------------------------------------------------------- loop

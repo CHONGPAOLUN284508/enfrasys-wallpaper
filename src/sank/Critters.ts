@@ -3,6 +3,7 @@ import type { EcoContext } from '../engine/eco/Ecosystem';
 import { currentTime, currentSeason, scene } from './ambience';
 import * as L from './reefLife';
 import type { WinterView } from './Reef';
+import SHEETS from '../assets/critters/manifest.json';
 
 /**
  * The reef's bigger characters, beside Reef's jellies, seahorses and polar
@@ -53,15 +54,15 @@ const SIZE = {
   clown: [38, 23],
   bear: [170, 104],
   fox: [90, 57],
-  gull: [90, 68],
-  tern: [76, 57],
-  albatross: [130, 98],
-  pelican: [120, 90],
+  gull: [107, 131],
+  tern: [83, 109],
+  albatross: [185, 174],
+  pelican: [146, 120],
   puffin: [60, 45],
-  kingfisher: [58, 44],
-  cormorant: [92, 69],
-  owl: [96, 72],
-  goose: [104, 78],
+  kingfisher: [59, 61],
+  cormorant: [100, 100],
+  owl: [130, 164],
+  goose: [120, 138],
 } as const;
 type Look = keyof typeof SIZE;
 
@@ -79,21 +80,29 @@ const BIRDS: Partial<Record<Look, L.BirdLook>> = {
 /** each kind drawn this much bigger than the reef's scale: the visitors and birds have to read from across the room */
 const GROW: Record<Role, number> = { visitor: 1.8, drift: 1.4, bed: 1.35, ice: 1.3, bird: 1.9 };
 const DIVERS: Look[] = ['gull', 'tern', 'pelican', 'kingfisher', 'cormorant'];
-/** the birds' wing beats rendered in Blender (tools/blender/birds.py): BIRD_FRAMES frames side by side */
-const BIRD_STRIPS = import.meta.glob('../assets/birds/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const BIRD_FRAMES = 12;
-const strips = new Map<string, HTMLImageElement>();
-function birdStrip(look: string) {
-  let img = strips.get(look);
+/** the animals modelled and animated in Blender (tools/blender/critters.py): each a grid of
+ * frames (w × h px, cols across, row by row) for one cycle of its motion */
+type SheetInfo = { frames: number; cols: number; rows: number; w: number; h: number };
+export const SHEET_INFO = SHEETS as Record<string, SheetInfo>;
+const SHEET_URLS = import.meta.glob('../assets/critters/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const sheetImages = new Map<string, HTMLImageElement>();
+/** draw frame f (wrapped) of a look's sheet over the canvas; false while the sheet loads */
+export function drawSheet(c: CanvasRenderingContext2D, W: number, H: number, look: string, f: number) {
+  const info = SHEET_INFO[look];
+  let img = sheetImages.get(look);
   if (!img) {
-    const url = BIRD_STRIPS[`../assets/birds/${look}.webp`];
-    if (!url) return null;
     img = new Image();
-    img.src = url;
-    strips.set(look, img);
+    img.src = SHEET_URLS[`../assets/critters/${look}.webp`] ?? '';
+    sheetImages.set(look, img);
   }
-  return img.complete && img.naturalWidth > 0 ? img : null;
+  c.clearRect(0, 0, W, H);
+  if (!img.complete || img.naturalWidth === 0) return false;
+  const n = ((Math.floor(f) % info.frames) + info.frames) % info.frames;
+  c.drawImage(img, (n % info.cols) * info.w, Math.floor(n / info.cols) * info.h, info.w, info.h, 0, 0, W, H);
+  return true;
 }
+/** where a beat of `rate` × phase is, as a frame of an n-frame cycle */
+const cycle = (phase: number, rate: number, n: number) => ((((phase * rate) / (Math.PI * 2)) % 1) + 1) % 1 * n;
 const RAYS: Look[] = ['manta', 'eagle', 'sting'];
 /** cruising speed, px/s at k = 1 */
 const CRUISE: Partial<Record<Look, number>> = { turtle: 40, manta: 55, eagle: 70, dolphin: 150, humpback: 38, orca: 95, beluga: 60, narwhal: 65 };
@@ -418,8 +427,9 @@ export class Critters {
         continue;
       }
       if (t.frame++ % repaint === 0) this.paint(t);
-      // rays are drawn from above: turned to swim along, seen edge-on at a slant
-      if (RAYS.includes(t.look)) {
+      // painted rays are drawn from above: turned to swim along, seen edge-on at a slant
+      // (the rendered ones are already seen from the side and a little above)
+      if (RAYS.includes(t.look) && !SHEET_INFO[t.look]) {
         const slant = t.look === 'sting' ? 0.32 + t.a * 0.25 : 0.5;
         m.rotation.z = -t.facing * (Math.PI / 2) + rot;
         m.scale.set(sx * slant, sy, 1);
@@ -601,7 +611,7 @@ export class Critters {
         t.y += (t.vy + v.y * 0.3) * dt;
         if (Math.abs(t.vx) > 4) t.facing = t.vx > 0 ? 1 : -1;
         rot = Math.sin(t.phase * (hide ? 18 : 5)) * 0.08;
-        repaint = 1e9;
+        repaint = 30;
         break;
       }
     }
@@ -685,7 +695,8 @@ export class Critters {
     }
     if (t.b === 1) {
       t.vy -= 300 * k * dt;
-      if (t.y - th * 0.3 <= level) {
+      // the rendered frames are tall (room for the wing beat): the belly sits about a tenth of the width below centre
+      if (t.y - SIZE[t.look][0] * k * GROW.bird * 0.1 <= level) {
         this.splash(t.x, level);
         t.b = 2;
         t.vy = 260 * k;
@@ -715,11 +726,63 @@ export class Critters {
     t.tex.needsUpdate = true;
   }
 
+  /** which frame of its rendered sheet a critter shows: the same beats the painters used */
+  private sheetFrame(t: Critter, n: number) {
+    // birds: one beat per turn of the phase; bear and fox: a stride per the ground they cover
+    if (t.role === 'bird') return cycle(t.phase, 1, n);
+    switch (t.look) {
+      case 'bear':
+        return t.a > 0.5 ? 12 : cycle(t.phase, 2.8, 12);
+      case 'fox':
+        return cycle(t.phase, 3.7, n);
+      case 'manta':
+      case 'eagle':
+        return cycle(t.phase, 1.4, n);
+      case 'dolphin':
+        return cycle(t.phase, 4, n);
+      case 'sting':
+        return t.a > 0.05 ? cycle(t.phase, 5, n) : 0;
+      // the reef animals (tools/blender/reef3d.py): an idle beat first, then the fright
+      // (puffing up, jetting, ducking into the burrow or shell) in steps
+      case 'puffer':
+        return t.a < 0.08 ? cycle(t.phase, 9, 6) : 5 + clamp(Math.round(t.a * 6), 1, 6);
+      case 'octopus':
+        return t.a > 0.1 ? 8 + clamp(Math.round(t.a * 4) - 1, 0, 3) : cycle(t.phase, 0.7, 8);
+      case 'moray':
+        return t.a > 0.55 ? cycle(t.phase, 1.5, 6) : 6 + Math.round((t.a / 0.55) * 5);
+      case 'garden':
+        return t.a > 0.8 ? cycle(t.phase + t.seed * 8, 0.8, 8) : 8 + clamp(Math.round((0.72 - t.a) / 0.24), 0, 3);
+      case 'hermit':
+        return t.a > 0.12 ? 8 + clamp(Math.round(t.a * 4) - 1, 0, 3) : cycle(t.x * t.facing * 0.15, 1, 8);
+      case 'lobster':
+      case 'blueLobster':
+        return cycle(t.x * t.facing * 0.08, 1, n);
+      case 'urchin':
+      case 'purpleUrchin':
+        return cycle(t.phase * (1 + t.a * 8), 1, n);
+      default:
+        return cycle(t.phase, 1.6, n);
+    }
+  }
+
   private draw(t: Critter) {
     const c = t.ctx;
     const W = t.canvas.width;
     const H = t.canvas.height;
     const tm = this.clock + t.seed * 10;
+    // half the garden eels are the orange-banded kind
+    const look = t.look === 'garden' && t.seed >= 0.5 ? 'garden2' : t.look;
+    const sheet = SHEET_INFO[look];
+    if (sheet) {
+      if (drawSheet(c, W, H, look, this.sheetFrame(t, sheet.frames)) && t.b > 0.02 && (look === 'octopus' || look === 'squid' || look === 'cuttle')) {
+        // a startled cephalopod flashes pale
+        c.globalCompositeOperation = 'source-atop';
+        c.fillStyle = `rgba(246,226,214,${Math.min(1, t.b) * 0.6})`;
+        c.fillRect(0, 0, W, H);
+        c.globalCompositeOperation = 'source-over';
+      }
+      return;
+    }
     switch (t.look) {
       case 'turtle':
         return L.paintTurtle(c, W, H, Math.sin(t.phase * 1.6));
@@ -768,18 +831,8 @@ export class Critters {
         return L.paintBear(c, W, H, t.phase, t.a);
       case 'fox':
         return L.paintFox(c, W, H, t.phase);
-      default: {
-        const strip = birdStrip(t.look);
-        if (strip) {
-          // the frame of the rendered wing beat for where the beat is
-          const fw = strip.naturalWidth / BIRD_FRAMES;
-          const f = Math.floor((((t.phase / (Math.PI * 2)) % 1) + 1) % 1 * BIRD_FRAMES) % BIRD_FRAMES;
-          c.clearRect(0, 0, W, H);
-          c.drawImage(strip, f * fw, 0, fw, strip.naturalHeight, 0, 0, W, H);
-          return;
-        }
+      default:
         return L.paintBird(c, W, H, t.a, BIRDS[t.look]!);
-      }
     }
   }
 }
