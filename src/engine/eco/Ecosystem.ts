@@ -318,7 +318,7 @@ void main(){
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const FISH_FRAG = /* glsl */ `
-uniform sampler2D uTex; uniform float uAlpha; uniform float uIrid; uniform float uTime; uniform float uBodyH;
+uniform sampler2D uTex; uniform float uAlpha; uniform float uIrid; uniform float uTime; uniform float uBodyH; uniform float uBaked;
 varying vec2 vUv; varying float vFold;
 void main(){
   vec4 c = texture2D(uTex, vUv);
@@ -336,12 +336,14 @@ void main(){
   col = mix(col, col * dif + spec * 0.35, body);
   // fins let the light through: they glow a little where they are thin
   col += (1.0 - body) * c.rgb * 0.25;
+  // a skin rendered in Blender already has its light, shine and shadows
+  col = mix(col, c.rgb, uBaked);
   // a fin turned edge-on is darker and more see-through
   col *= 1.0 - vFold * 0.35;
   // iridescence along the flank, strongest on tetras
   float band = exp(-pow((vUv.y - 0.58) * 9.0, 2.0)) * smoothstep(0.3, 0.9, vUv.x);
   vec3 irid = 0.5 + 0.5 * cos(6.2831 * (vUv.x * 1.3 + uTime * 0.15 + vec3(0.0, 0.33, 0.67)));
-  col += band * mix(vec3(0.1), irid * 0.35, uIrid) * body;
+  col += band * mix(vec3(0.1), irid * 0.35, uIrid) * body * (1.0 - 0.6 * uBaked);
   gl_FragColor = vec4(col, c.a * uAlpha * (1.0 - vFold * 0.25));
 }`;
 
@@ -394,7 +396,9 @@ export class Ecosystem {
   H = 1;
   time = 0;
   clicks: { x: number; y: number; t: number }[] = [];
-  private skins = new Map<string, { skin: FishSkin; tex: THREE.CanvasTexture }>();
+  private skins = new Map<string, { skin: FishSkin; tex: THREE.CanvasTexture; baked: number }>();
+  /** skins rendered in Blender (tools/blender/fish.py), by species: laid over the painted ones once loaded */
+  bakedSkins = new Map<string, string>();
   /** more species, painted on demand: a skin, a cruising speed, a size, how iridescent */
   catalog = new Map<string, { skin: () => FishSkin & { bodyH?: number }; speed: number; size: number; irid: number }>();
   /** the species a fish that swims off may come back as (repeat an id to make it likelier) */
@@ -782,8 +786,23 @@ export class Ecosystem {
       const sk = this.catalog.get(species)?.skin() ?? paintFish(species as Species);
       const tx = new THREE.CanvasTexture(sk.canvas);
       tx.anisotropy = 4;
-      cached = { skin: sk, tex: tx };
-      this.skins.set(species, cached);
+      const entry = (cached = { skin: sk, tex: tx, baked: 0 });
+      this.skins.set(species, entry);
+      const url = this.bakedSkins.get(species);
+      if (url) {
+        const img = new Image();
+        img.onload = () => {
+          // same size and outline as the drawing: paint the render over it
+          const c = sk.canvas.getContext('2d')!;
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.clearRect(0, 0, sk.canvas.width, sk.canvas.height);
+          c.drawImage(img, 0, 0, sk.canvas.width, sk.canvas.height);
+          tx.needsUpdate = true;
+          entry.baked = 1;
+          for (const f of this.fish) if (f.species === species) f.mat.uniforms.uBaked.value = 1;
+        };
+        img.src = url;
+      }
     }
     return cached;
   }
@@ -798,6 +817,7 @@ export class Ecosystem {
         uLen: { value: skin.len },
         uIrid: { value: cat.irid },
         uBodyH: { value: (skin as FishSkin & { bodyH?: number }).bodyH ?? 0.2 },
+        uBaked: { value: this.skins.get(species)?.baked ?? 0 },
       };
     return {
       uTex: { value: tex },
@@ -807,6 +827,7 @@ export class Ecosystem {
       uIrid: { value: species === 'tetra' ? 1 : species === 'ember' ? 0.3 : species === 'tang' ? 0.35 : 0.1 },
       // half the body's height as a fraction of the texture height
       uBodyH: { value: species === 'angel' ? 0.125 : species === 'ember' ? 0.155 : 0.21 },
+      uBaked: { value: this.skins.get(species)?.baked ?? 0 },
     };
   }
 

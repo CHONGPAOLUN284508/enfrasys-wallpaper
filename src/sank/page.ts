@@ -1,4 +1,4 @@
-import { currentSeason, sky } from './ambience';
+import { currentSeason, sky, skyImage, SKY_HORIZON, titleImage, TITLE_WORDS, wordTheme } from './ambience';
 
 /** the words (?eye=…&h1=…&sub1=…&sub2=… swap them: films use it for their title shots) */
 function pageWords() {
@@ -11,14 +11,37 @@ function pageWords() {
   };
 }
 
-/** the dark page with its glow and grain, ready for the words */
-function backdrop(W: number, H: number, pr: number) {
+/** the sky with its glow and grain, ready for the words; `horizon`: where the sea's horizon goes (px from the top) */
+function backdrop(W: number, H: number, pr: number, horizon = H * SKY_HORIZON) {
   const c = document.createElement('canvas');
   c.width = Math.ceil(W * pr);
   c.height = Math.ceil(H * pr);
   const ctx = c.getContext('2d')!;
   ctx.scale(pr, pr);
-  // the sky for the time of day (see ambience.ts)
+  const pic = skyImage();
+  if (pic) {
+    // the rendered sky, scaled to cover the page with its horizon on the water line
+    const iw = pic.naturalWidth;
+    const ih = pic.naturalHeight;
+    const s = Math.max(W / iw, horizon / (SKY_HORIZON * ih), (H - horizon) / ((1 - SKY_HORIZON) * ih));
+    ctx.drawImage(pic, (W - iw * s) / 2, horizon - SKY_HORIZON * ih * s, iw * s, ih * s);
+    // under the water line the tank shows deep water, not the sea seen from the air:
+    // sky colours over the rendered sea, darkening with depth (the horizon glow would turn it brown at dusk)
+    const sk = sky();
+    const deep = ctx.createLinearGradient(0, horizon, 0, H);
+    deep.addColorStop(0, sk.stops[1]);
+    deep.addColorStop(1, sk.stops[0]);
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = deep;
+    ctx.fillRect(0, horizon, W, H - horizon);
+    if (currentSeason() === 'rainy') {
+      ctx.fillStyle = 'rgba(58,64,72,0.5)';
+      ctx.fillRect(0, horizon, W, H - horizon);
+    }
+    ctx.globalAlpha = 1;
+    return { c, ctx };
+  }
+  // the painted sky for the time of day (see ambience.ts), till the picture loads
   const sk = sky();
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, sk.stops[0]);
@@ -124,9 +147,9 @@ export const PHONE_BAR = { portrait: 52, landscape: 44 };
  * Returns the canvas and where the words end, so the touch hint can sit
  * between them and the water.
  */
-export function drawPhonePage(W: number, H: number, pr: number, top: number, bottom: number) {
+export function drawPhonePage(W: number, H: number, pr: number, top: number, bottom: number, waterTop?: number) {
   const { eye, h1, sub1, sub2 } = pageWords();
-  const { c, ctx } = backdrop(W, H, pr);
+  const { c, ctx } = backdrop(W, H, pr, waterTop === undefined ? undefined : waterTop - Math.max(8, H * 0.012));
   const avail = Math.max(40, bottom - top);
   // ?titleAt=0.25: the words centred a quarter of the way across, so one page
   // spread over two screens keeps them off the gap between the screens
@@ -143,6 +166,11 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   const subFont = (s: number) => `400 ${s}px Inter`;
   // the headline as wide as the screen allows (a little under 100 px tall at most)
   let hf = Math.min(96, room / (widthAt(h1Font(100), -1.2, h1) / 100));
+  // the headline rendered in 3D for this sky (tools/blender/title.py), when it spells these words
+  const pic = h1.trim().toLowerCase() === TITLE_WORDS ? titleImage() : null;
+  const aspect = pic ? pic.naturalWidth / pic.naturalHeight : 1;
+  let picW = 0;
+  const theme = wordTheme();
   const one = `${sub1} ${sub2}`;
   let ef = 0;
   let sf = 0;
@@ -158,33 +186,54 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
     lines = widthAt(subFont(sf), -0.006 * sf, one) <= room ? [one] : [sub1, sub2];
     const widest = Math.max(...lines.map((l) => widthAt(subFont(sf), -0.006 * sf, l)));
     if (widest > room) sf *= room / widest;
-    gapH = hf * 0.98;
-    gapS = Math.max(sf * 2.1, hf * 0.44);
+    picW = Math.min(room, hf * 7.8);
+    gapH = pic ? ef * 0.4 + picW / aspect : hf * 0.98;
+    gapS = pic ? sf * 1.6 : Math.max(sf * 2.1, hf * 0.44);
     lineS = sf * 1.5;
     block = ef * 0.75 + gapH + gapS + (lines.length - 1) * lineS + sf * 0.3;
     if (block <= avail || hf <= 34) break;
     hf *= 0.94;
   }
   const y0 = top + Math.max(0, avail - block) * 0.5 + ef * 0.75;
+  // a soft shade behind the words only, so they read on a bright sky without dimming the rest of it
+  ctx.save();
+  ctx.translate(cx, y0 - ef * 0.75 + block / 2);
+  ctx.scale(1, (1.5 * block) / room);
+  const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, room * 0.6);
+  // dark under light words, light under dark ones (the shade title.py counted on)
+  const sh = theme?.scheme === 'dark' ? '255,255,255' : '4,12,26';
+  shade.addColorStop(0, `rgba(${sh},${theme?.scheme === 'dark' ? 0.28 : 0.3})`);
+  shade.addColorStop(1, `rgba(${sh},0)`);
+  ctx.fillStyle = shade;
+  ctx.fillRect(-room, -room, room * 2, room * 2);
+  ctx.restore();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = sky().eye;
+  // the small words in the headline's colour, with its glow so they read as clearly
+  ctx.shadowColor = theme ? theme.halo : 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 0.6 * ef;
+  ctx.fillStyle = theme ? theme.face : sky().eye;
   ctx.font = `600 ${ef}px Inter`;
   const ls = 0.34 * ef;
   letterSpacing(ctx, ls);
   ctx.fillText(eye.toUpperCase(), cx + ls / 2, y0);
-  ctx.fillStyle = '#f4f5f6';
-  ctx.font = h1Font(hf);
-  letterSpacing(ctx, -0.012 * hf);
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 0.18 * hf;
   const y1 = y0 + gapH;
-  ctx.fillText(h1, cx, y1);
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(228,233,236,0.9)';
+  // the rendered headline is not painted here: the tank shows it on its own, so it can float and shiver
+  if (!pic) {
+    ctx.fillStyle = theme ? theme.face : '#f4f5f6';
+    ctx.font = h1Font(hf);
+    letterSpacing(ctx, -0.012 * hf);
+    ctx.shadowColor = theme ? theme.halo : 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 0.18 * hf;
+    ctx.fillText(h1, cx, y1);
+  }
+  ctx.shadowBlur = 0.07 * hf;
+  ctx.fillStyle = theme ? theme.face : 'rgba(236,240,243,0.95)';
   ctx.font = subFont(sf);
   letterSpacing(ctx, -0.006 * sf);
   let y = y1 + gapS;
   lines.forEach((l, i) => ctx.fillText(l, cx, (y = y1 + gapS + i * lineS)));
-  return { canvas: c, wordsBottom: y + sf * 0.3, headline: hf };
+  ctx.shadowBlur = 0;
+  const title = pic ? { img: pic, x: cx - picW / 2, y: y1 - picW / aspect, w: picW, h: picW / aspect } : null;
+  return { canvas: c, wordsBottom: y + sf * 0.3, headline: hf, title };
 }

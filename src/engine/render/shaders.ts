@@ -98,6 +98,7 @@ uniform float uDrainAmt;
 uniform vec3 uBgTop;
 uniform float uClarity;
 uniform float uRays;
+uniform float uSlant;     // the sun's slant through the water: + light from the upper right, - from the upper left
 uniform float uFroth;
 uniform float uSmooth;
 uniform float uRipple;
@@ -313,7 +314,7 @@ void main(){
     selfLit = 1.0 - 0.55 * step(0.5, maskAt(p).r);
     for (int k = 1; k <= 5; k++){
       float tt = float(k) / 6.0;
-      occ = max(occ, maskAt(p + vec2(0.34, 1.0) * dz * tt).r * (1.0 - 0.3 * tt));
+      occ = max(occ, maskAt(p + vec2(uSlant, 1.0) * dz * tt).r * (1.0 - 0.3 * tt));
     }
   }
   // caustics dance on everything under the water, brightest on the sand
@@ -341,8 +342,7 @@ void main(){
   wc *= 1.0 - uClarity * (0.38 * smoothstep(0.45, 1.0, ex) + 0.22 * smoothstep(0.5, 1.0, ex) * smoothstep(H * 0.6, H, dz)) * (1.0 - onSand * 0.6);
 
   // god rays: slanted shafts from the surface that sway with it
-  float slant = 0.34;
-  float xs = p.x + dz * slant;
+  float xs = p.x + dz * uSlant;
   float lvs = levelAt(xs);
   float wob = (lvs - lv) * 0.03;
   float r1 = 0.5 + 0.5 * sin(xs * 0.017 + t * 0.32 + wob);
@@ -362,7 +362,7 @@ void main(){
     if (nearBed > 0.0){
       for (int k = 0; k < 3; k++){
         float hh = 10.0 + 26.0 * float(k);
-        cs = max(cs, maskAt(p + vec2(0.34 * hh, hh)).r * (1.0 - 0.28 * float(k)));
+        cs = max(cs, maskAt(p + vec2(uSlant * hh, hh)).r * (1.0 - 0.28 * float(k)));
       }
     }
     // (a piece does not sit in its own contact shadow)

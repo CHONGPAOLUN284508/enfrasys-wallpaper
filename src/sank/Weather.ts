@@ -1,15 +1,23 @@
 import type { SankEngine } from './SankEngine';
-import type { Season } from './ambience';
+import { currentTime, type Season } from './ambience';
+import petalsUrl from '../assets/air/petals.webp';
+import leavesUrl from '../assets/air/leaves.webp';
+import seedsUrl from '../assets/air/seeds.webp';
+import rainUrl from '../assets/air/rain.webp';
 
 /**
  * The season's weather over the page, on a 2D canvas above the water:
  * spring petals and autumn leaves fall and float on the surface, rain falls
- * and pocks it, summer has motes of light in the air and glints on the water.
+ * and pocks it, summer has motes of light and dandelion seeds in the air and
+ * glints on the water. Petals, leaves, seeds and drops are Blender renders
+ * (tools/blender/particles.py), played through their tumble as they fall.
  * Winter has none here: the Winter Edition brings its own snow.
  * Content px, y down (the engine's water is y up: H - levelAt(x)).
  */
 interface P {
-  kind: 'petal' | 'leaf' | 'rain' | 'mote' | 'glint';
+  kind: 'petal' | 'leaf' | 'rain' | 'mote' | 'glint' | 'seed';
+  /** which colour row of the rendered sprites */
+  v: number;
   x: number;
   y: number;
   vx: number;
@@ -30,12 +38,21 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const RING = 0.8;
 const PETALS = ['255,196,214', '255,214,226', '250,178,200', '255,232,238'];
 const LEAVES = ['#d9622b', '#e8a23a', '#b8401f', '#c97a2a', '#9e3d1c'];
+/** the rendered sprites: rows of colours, AIR_FRAMES frames of a tumble across */
+const AIR_FRAMES = 16;
+const sprite = (url: string) => Object.assign(new Image(), { src: url });
+const AIR = { petal: sprite(petalsUrl), leaf: sprite(leavesUrl), seed: sprite(seedsUrl), rain: sprite(rainUrl) };
+const loaded = (i: HTMLImageElement) => i.complete && i.naturalWidth > 0;
+/** the frame of a tumble for an angle */
+const frameOf = (a: number) => Math.floor(((((a / (Math.PI * 2)) % 1) + 1) % 1) * AIR_FRAMES) % AIR_FRAMES;
+/** the light on the air's bits by the time of day (their renders are lit by day) */
+const TINT = { morning: 'rgba(255,186,140,0.10)', day: '', evening: 'rgba(255,120,60,0.16)', night: 'rgba(6,10,24,0.55)' } as const;
 /** new particles a second, and the most alive at once */
 const RATE: Record<Season, [string, number, number][]> = {
   spring: [['petal', 5, 70]],
   autumn: [['leaf', 3, 45]],
   rainy: [['rain', 260, 400]],
-  summer: [['mote', 9, 80], ['glint', 12, 34]],
+  summer: [['mote', 9, 80], ['glint', 12, 34], ['seed', 0.7, 9]],
   winter: [],
 };
 
@@ -86,9 +103,20 @@ export class Weather {
 
   private spawn(kind: P['kind']) {
     const W = this.engine.W;
-    const p: P = { kind, x: rand(-40, W + 40), y: -20, vx: 0, vy: 0, rot: rand(0, 6.28), vr: rand(-2, 2), size: 1, color: '', ph: rand(0, 6.28), life: 0, max: 30, afloat: 0 };
-    if (kind === 'petal') Object.assign(p, { vy: rand(28, 55), vx: rand(10, 35), size: rand(5, 9), color: PETALS[Math.floor(Math.random() * PETALS.length)] });
-    if (kind === 'leaf') Object.assign(p, { vy: rand(40, 75), vx: rand(-15, 25), size: rand(9, 15), color: LEAVES[Math.floor(Math.random() * LEAVES.length)], vr: rand(-3, 3) });
+    const p: P = { kind, v: 0, x: rand(-40, W + 40), y: -20, vx: 0, vy: 0, rot: rand(0, 6.28), vr: rand(-2, 2), size: 1, color: '', ph: rand(0, 6.28), life: 0, max: 30, afloat: 0 };
+    if (kind === 'petal') {
+      const i = Math.floor(Math.random() * PETALS.length);
+      Object.assign(p, { vy: rand(28, 55), vx: rand(10, 35), size: rand(5, 9), color: PETALS[i], v: i % 3 });
+    }
+    if (kind === 'leaf') {
+      const i = Math.floor(Math.random() * LEAVES.length);
+      Object.assign(p, { vy: rand(40, 75), vx: rand(-15, 25), size: rand(9, 15), color: LEAVES[i], vr: rand(-3, 3), v: i });
+    }
+    // a dandelion seed riding the breeze in from one side, high over the water
+    if (kind === 'seed') {
+      const fromLeft = Math.random() < 0.6;
+      Object.assign(p, { x: fromLeft ? -30 : W + 30, y: rand(0.08, 0.5) * this.surface(W / 2), vx: (fromLeft ? 1 : -1) * rand(22, 48), vy: rand(-4, 6), size: rand(11, 16), vr: rand(-0.8, 0.8), max: 60 });
+    }
     if (kind === 'rain') Object.assign(p, { y: rand(-60, 0), vy: rand(1100, 1450), vx: -110, size: rand(12, 24) });
     if (kind === 'mote') Object.assign(p, { y: rand(0, this.surface(p.x) - 20), vy: rand(-14, -4), vx: rand(-6, 6), size: rand(2.2, 4.5), max: rand(5, 9) });
     if (kind === 'glint') Object.assign(p, { x: rand(0, W), size: rand(4, 9), max: rand(0.5, 0.9) });
@@ -131,6 +159,13 @@ export class Weather {
           if (Math.random() < 0.25) e.fluid.stir(p.x, e.H - sy - 6, 16, 0, -220, 0.18);
           if (Math.random() < 0.45 && this.rings.length < 140) this.rings.push({ x: p.x, life: 0 });
         }
+        continue;
+      }
+      if (p.kind === 'seed') {
+        p.x += (p.vx + Math.sin(this.t * 0.7 + p.ph) * 12) * dt;
+        p.y += (p.vy + Math.sin(this.t * 1.1 + p.ph * 2) * 9) * dt;
+        p.y = Math.min(p.y, sy - 30);
+        p.rot += p.vr * dt;
         continue;
       }
       if (p.kind === 'petal' || p.kind === 'leaf') {
@@ -181,13 +216,35 @@ export class Weather {
     }
     for (const p of this.ps) {
       const fade = p.afloat > 6 ? Math.max(0, 1 - (p.afloat - 6) / 3) : 1;
-      if (p.kind === 'rain') {
+      const art = p.kind === 'petal' || p.kind === 'leaf' || p.kind === 'seed' || p.kind === 'rain' ? AIR[p.kind] : null;
+      if (art && loaded(art)) {
+        // the rendered bit: the frame of its tumble (lying flat once afloat), turned as it goes
+        const fs = art.naturalHeight / (p.kind === 'leaf' ? 5 : p.kind === 'petal' ? 3 : 1);
+        c.save();
+        c.translate(p.x, p.y);
+        c.globalAlpha = fade * (p.kind === 'rain' ? 0.75 : 1);
+        if (p.kind === 'rain') {
+          // a streak along its fall (one of four drops)
+          const len = p.size * 1.7;
+          c.rotate(-Math.atan2(p.vx, p.vy));
+          c.drawImage(art, (Math.floor(p.ph) % 4) * fs, 0, fs, fs, -len * 0.3, -len, len * 0.6, len);
+        } else {
+          const f = p.afloat ? 0 : frameOf(p.rot * (p.kind === 'seed' ? 1 : 0.8) + p.ph);
+          const d = p.size * (p.kind === 'seed' ? 2.4 : 2.7);
+          c.rotate(p.kind === 'seed' ? Math.sin(p.rot) * 0.25 : p.rot * 0.35);
+          if (p.afloat) c.scale(1, 0.45);
+          c.drawImage(art, f * fs, p.v * fs, fs, fs, -d / 2, -d / 2, d, d);
+        }
+        c.restore();
+      } else if (p.kind === 'rain') {
         c.strokeStyle = 'rgba(205,220,235,0.42)';
         c.lineWidth = 1.1;
         c.beginPath();
         c.moveTo(p.x, p.y);
         c.lineTo(p.x - (p.vx / p.vy) * p.size, p.y - p.size);
         c.stroke();
+      } else if (p.kind === 'seed') {
+        continue;
       } else if (p.kind === 'petal') {
         c.save();
         c.translate(p.x, p.y);
@@ -228,6 +285,14 @@ export class Weather {
         c.fillStyle = g;
         c.fillRect(p.x - p.size * 2.5, p.y - p.size * 2.5, p.size * 5, p.size * 5);
       }
+    }
+    // the hour's light on all of it (only where something is drawn)
+    const tint = TINT[currentTime()];
+    if (tint && this.ps.length) {
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = tint;
+      c.fillRect(0, 0, e.W, e.H);
+      c.globalCompositeOperation = 'source-over';
     }
   }
 }

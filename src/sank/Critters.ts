@@ -78,7 +78,22 @@ const BIRDS: Partial<Record<Look, L.BirdLook>> = {
 };
 /** each kind drawn this much bigger than the reef's scale: the visitors and birds have to read from across the room */
 const GROW: Record<Role, number> = { visitor: 1.8, drift: 1.4, bed: 1.35, ice: 1.3, bird: 1.9 };
-const DIVERS: Look[] = ['gull', 'tern', 'pelican', 'puffin', 'kingfisher', 'cormorant'];
+const DIVERS: Look[] = ['gull', 'tern', 'pelican', 'kingfisher', 'cormorant'];
+/** the birds' wing beats rendered in Blender (tools/blender/birds.py): BIRD_FRAMES frames side by side */
+const BIRD_STRIPS = import.meta.glob('../assets/birds/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const BIRD_FRAMES = 12;
+const strips = new Map<string, HTMLImageElement>();
+function birdStrip(look: string) {
+  let img = strips.get(look);
+  if (!img) {
+    const url = BIRD_STRIPS[`../assets/birds/${look}.webp`];
+    if (!url) return null;
+    img = new Image();
+    img.src = url;
+    strips.set(look, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
 const RAYS: Look[] = ['manta', 'eagle', 'sting'];
 /** cruising speed, px/s at k = 1 */
 const CRUISE: Partial<Record<Look, number>> = { turtle: 40, manta: 55, eagle: 70, dolphin: 150, humpback: 38, orca: 95, beluga: 60, narwhal: 65 };
@@ -120,8 +135,8 @@ interface Critter {
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const pickOf = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-/** canvas px per drawn px */
-const S = 1.25;
+/** canvas px per drawn px: the sprites are shown at up to twice their drawn size, so paint them that fine */
+const S = Math.min(3, 2.2 * Math.max(1, Math.min(1.5, window.devicePixelRatio || 1)));
 const PLANE = new THREE.PlaneGeometry(1, 1);
 
 export class Critters {
@@ -644,7 +659,7 @@ export class Critters {
       t.wait -= dt;
       if (!wanted || t.wait > 0) return false;
       const night = currentTime() === 'night';
-      const pool: Look[] = cold ? (night ? ['owl'] : ['owl', 'goose', 'goose', 'gull']) : night ? ['albatross', 'gull'] : ['gull', 'gull', 'tern', 'albatross', 'pelican', 'puffin', 'kingfisher', 'cormorant'];
+      const pool: Look[] = cold ? (night ? ['owl'] : ['owl', 'goose', 'goose', 'gull']) : night ? ['albatross', 'gull'] : ['gull', 'gull', 'tern', 'tern', 'albatross', 'pelican', 'kingfisher', 'cormorant'];
       const others = this.list.filter((o) => o.role === 'bird' && o.on).map((o) => o.look);
       const choice = pool.filter((l) => !others.includes(l));
       this.setLook(t, pickOf(choice.length ? choice : pool));
@@ -753,8 +768,18 @@ export class Critters {
         return L.paintBear(c, W, H, t.phase, t.a);
       case 'fox':
         return L.paintFox(c, W, H, t.phase);
-      default:
+      default: {
+        const strip = birdStrip(t.look);
+        if (strip) {
+          // the frame of the rendered wing beat for where the beat is
+          const fw = strip.naturalWidth / BIRD_FRAMES;
+          const f = Math.floor((((t.phase / (Math.PI * 2)) % 1) + 1) % 1 * BIRD_FRAMES) % BIRD_FRAMES;
+          c.clearRect(0, 0, W, H);
+          c.drawImage(strip, f * fw, 0, fw, strip.naturalHeight, 0, 0, W, H);
+          return;
+        }
         return L.paintBird(c, W, H, t.a, BIRDS[t.look]!);
+      }
     }
   }
 }

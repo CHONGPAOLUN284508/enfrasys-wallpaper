@@ -356,6 +356,7 @@ export class AquaRenderer {
         uBgTop: { value: new THREE.Color(0x111315) },
         uClarity: { value: 0 },
         uRays: { value: 1 },
+        uSlant: { value: 0.34 },
         uFroth: { value: 0 },
         uSmooth: { value: 0 },
         uRipple: { value: 0 },
@@ -410,6 +411,9 @@ export class AquaRenderer {
     this.groups.fish.add(this.surface);
   }
 
+  /** which side the sun is on (1 right, -1 left): the shadows, light shafts and glints follow it */
+  sunSide = 1;
+
   setBackground(tex: THREE.Texture | null, texW: number, texH: number, color?: string) {
     const u = this.bgMat.uniforms;
     if (color) (u.uColor.value as THREE.Color).set(color);
@@ -443,6 +447,7 @@ export class AquaRenderer {
         uWet: { value: 0 },
         uOpacity: { value: 1 },
         uFrost: { value: 0 },
+        uSide: { value: 1 },
       },
       vertexShader: SOLID_VERT,
       fragmentShader: SOLID_FRAG
@@ -510,6 +515,7 @@ export class AquaRenderer {
       u.uWet.value = vis.wet ?? 0;
       u.uOpacity.value = vis.opacity ?? 1;
       u.uFrost.value = vis.frost ?? 0;
+      u.uSide.value = this.sunSide;
       u.uTime.value = this.time;
       (u.uCam.value as THREE.Vector3).copy(cam);
     }
@@ -554,6 +560,7 @@ export class AquaRenderer {
         uWet: { value: 0 },
         uOpacity: { value: 1 },
         uFrost: { value: 0 },
+        uSide: { value: 1 },
       },
       vertexShader: SOLID_VERT,
       fragmentShader: SOLID_FRAG.replace(/gl_FragColor/g, 'fragOut')
@@ -825,6 +832,7 @@ export class AquaRenderer {
     const len = fluid.fNumX;
     u.uLevelMap.value.set(1 / (fluid.h * len), 1 / len);
     u.uTime.value = opts.time;
+    u.uSlant.value = 0.34 * this.sunSide;
     u.uContent.value.set(W, H);
     u.uWaterAmt.value = opts.waterAmt;
     u.uReveal.value = opts.reveal;

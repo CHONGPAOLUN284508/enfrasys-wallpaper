@@ -12,7 +12,7 @@ import { LakeReflection } from './lake';
 import { MacDesktopIcons, MacDock, MacMenuBar, SafariToolbar } from './MacDesktop';
 import { WinterMode, type WinterState } from './winter/Winter';
 import { Weather } from './Weather';
-import { currentSeason, currentTime, scene, setScene, type Scene } from './ambience';
+import { currentSeason, currentTime, onSkyLoaded, scene, setScene, type Scene } from './ambience';
 import { PhoneMenu, type PhoneMenuApi } from './PhoneMenu';
 import { PhoneMotion, type MotionState } from './PhoneMotion';
 import winterWallpaperUrl from '../assets/wallpaper-winter.jpg';
@@ -264,6 +264,8 @@ export function SankApp() {
       // the season's weather, and the sky redrawn when the time of day turns
       weather = new Weather(weatherRef.current!, engine, currentSeason());
       weatherObj.current = weather;
+      // the rendered sky arrives after the first frame: redraw the page with it
+      onSkyLoaded(() => engine.refreshPage());
       let time = currentTime();
       skyTimer = setInterval(() => {
         if (currentTime() === time) return;

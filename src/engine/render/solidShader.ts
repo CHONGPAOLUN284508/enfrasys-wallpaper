@@ -53,6 +53,7 @@ uniform vec3 uCam;
 uniform float uGlint;
 uniform float uWet;
 uniform float uOpacity;
+uniform float uSide;       // 1: the sun is on the right, -1: on the left
 uniform float uFrost;      // winter: rime settling on a piece held in the ice
 varying vec3 vLocal;
 varying vec3 vNormalL;
@@ -103,8 +104,8 @@ void main(){
   }
 
   // lights
-  vec3 L1 = normalize(vec3(-0.42, 0.74, 0.52));
-  vec3 L2 = normalize(vec3(0.7, 0.15, 0.7));
+  vec3 L1 = normalize(vec3(0.42 * uSide, 0.74, 0.52));
+  vec3 L2 = normalize(vec3(-0.7 * uSide, 0.15, 0.7));
   vec3 H1 = normalize(L1 + V);
   vec3 H2 = normalize(L2 + V);
   float rough = uRough;

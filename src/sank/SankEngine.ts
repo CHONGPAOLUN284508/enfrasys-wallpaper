@@ -11,9 +11,12 @@ import { Effects } from '../engine/fx/Effects';
 import { FACES } from '../styles/fonts';
 import { SoftWater } from './SoftWater';
 import { drawPage, drawPhonePage, PHONE_BAR } from './page';
+
+/** the fish skins rendered in Blender, by species id */
+const BAKED_FISH = import.meta.glob('../assets/fish/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 import { Reef } from './Reef';
 import { FISH, paintSpecies } from './species';
-import { scene } from './ambience';
+import { scene, sunSide } from './ambience';
 import { cardPrint, ctaPrint } from './extras';
 import type { WinterMode } from './winter/Winter';
 
@@ -250,6 +253,8 @@ export class SankEngine {
 
   /** the page behind the water, for the tank as it is now */
   private drawBackground(W: number, H: number) {
+    // the page's sky sets where the light comes from
+    this.renderer.sunSide = this.fx.side = sunSide();
     const pr = this.prOverride ?? Math.min(2, this.renderer.pr);
     if (this.phone) return this.drawPhoneHero(W, H, pr);
     return drawPage(W, H, pr, pageUnit(W, H, null));
@@ -257,6 +262,9 @@ export class SankEngine {
 
   /** on a phone, where the hero's words end (content px from the top) */
   private heroBottom = 0;
+  /** the 3D headline (page px, y down), floating in front of the sky; a jolt makes it shiver */
+  private title: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; x: number; y: number; w: number; h: number } | null = null;
+  private titleJolt = 0;
   /** on a phone, the screen's safe area at the top (a notch, a status bar over the page): the bar and the hero sit under it */
   safeTop = 0;
 
@@ -270,9 +278,72 @@ export class SankEngine {
     // beside the centred words, so they can start near the top
     const top = (H >= W ? PHONE_BAR.portrait + 4 : 10) + this.safeTop;
     const waterTop = H - (this.floor + (H - this.floor) * this.fill);
-    const hero = drawPhonePage(W, H, pr, top, waterTop - Math.max(70, H * 0.1));
+    const hero = drawPhonePage(W, H, pr, top, waterTop - Math.max(70, H * 0.1), waterTop);
     this.heroBottom = hero.wordsBottom;
+    this.placeTitle(hero.title);
     return hero.canvas;
+  }
+
+  /** the rendered headline on a quad just in front of the sky: the water still bends it, and it moves on its own */
+  private placeTitle(t: { img: HTMLImageElement; x: number; y: number; w: number; h: number } | null) {
+    if (!t) {
+      if (this.title) this.title.mesh.visible = false;
+      return;
+    }
+    if (!this.title) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTex: { value: null as THREE.Texture | null }, uShine: { value: 3 } },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uTex; uniform float uShine;
+          varying vec2 vUv;
+          void main(){
+            vec4 c = texture2D(uTex, vUv);
+            // a band of light sweeping across the letters (not their halo)
+            float band = exp(-pow((vUv.x - uShine) * 5.0 + (vUv.y - 0.5) * 1.2, 2.0) * 6.0);
+            c.rgb += band * smoothstep(0.75, 1.0, c.a) * 0.45 * (1.0 - 0.5 * c.rgb);
+            gl_FragColor = c;
+          }`,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -99;
+      this.renderer.groups.back.add(mesh);
+      this.title = { mesh, x: 0, y: 0, w: 1, h: 1 };
+    }
+    const u = this.title.mesh.material.uniforms;
+    if ((u.uTex.value as THREE.Texture | null)?.image !== t.img) {
+      (u.uTex.value as THREE.Texture | null)?.dispose();
+      const tex = new THREE.Texture(t.img);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      u.uTex.value = tex;
+    }
+    Object.assign(this.title, { x: t.x, y: t.y, w: t.w, h: t.h });
+    this.title.mesh.visible = true;
+  }
+
+  /** the headline floats, catches a passing shine, shivers when jolted and in the cold */
+  private animateTitle(dt: number) {
+    const t = this.title;
+    if (!t?.mesh.visible) return;
+    // real seconds: it keeps floating (and shivering) while the frozen water's clock stands still
+    const now = performance.now() / 1000;
+    this.titleJolt *= Math.exp(-3.5 * dt);
+    const j = this.titleJolt + 0.25 * (this.winter?.freeze ?? 0);
+    const bob = Math.sin(now * 1.05) * 3 + Math.sin(now * 0.37) * 1.5;
+    t.mesh.position.set(t.x + t.w / 2 + j * 6 * Math.sin(now * 53), this.H - (t.y + t.h / 2) + bob + j * 2.5 * Math.sin(now * 41 + 1), 0);
+    t.mesh.rotation.z = Math.sin(now * 0.7) * 0.006 + j * 0.02 * Math.sin(now * 37);
+    const squash = 1 + j * 0.03 * Math.sin(now * 29);
+    t.mesh.scale.set(t.w * squash, t.h / squash, 1);
+    // a shine sweeps across every 7 s
+    const ph = (now % 7) / 1.8;
+    t.mesh.material.uniforms.uShine.value = ph <= 1 ? -0.25 + 1.5 * ph : 3;
   }
 
   /**
@@ -367,6 +438,8 @@ export class SankEngine {
     for (const p of this.eco.plants) p.grow = 1;
     // the species catalogue: lone fish come from the pool, and change species when they swim off
     for (const d of FISH) this.eco.catalog.set(d.id, { skin: () => paintSpecies(d), speed: d.speed, size: d.size ?? 1, irid: d.irid ?? 0.15 });
+    // their Blender renders (tools/blender/fish.py), laid over the drawings as they load
+    for (const [path, url] of Object.entries(BAKED_FISH)) this.eco.bakedSkins.set(path.slice(path.lastIndexOf('/') + 1, -'.webp'.length), url);
     this.setPool(false);
     this.spawnLife();
     const ck = ph ? ph.unit / 0.89 : 1;
@@ -713,6 +786,7 @@ export class SankEngine {
       }
     }
     this.fx.update(dt, this.fluid, g.x, g.y, W, H, this.floor, true, this.time);
+    this.animateTitle(dt);
     if (this.fx.pops > 0) {
       if (Math.random() < 0.25) this.audio.bubble();
       this.fx.pops = 0;
@@ -972,6 +1046,7 @@ export class SankEngine {
       if (x > 0.75) f.foam[i] = Math.min(1, f.foam[i] + 0.3);
     }
     this.lastTouch = this.time;
+    this.titleJolt = Math.max(this.titleJolt, 0.7);
     this.audio.unlock();
     if (this.audio.ctx) this.audio.wave(this.audio.ctx.currentTime, 0.9);
   }
@@ -1094,6 +1169,7 @@ export class SankEngine {
     // in winter a click on the ice (or a piece held in it) knocks on it
     if (this.winter?.tap(p.x, p.y, b)) {
       this.iceJolt = 1;
+      this.titleJolt = Math.max(this.titleJolt, 0.5);
       this.reef?.startle(p.x, p.y, 1);
       this.lastTouch = this.time;
       return true;
@@ -1108,7 +1184,10 @@ export class SankEngine {
       this.onGrab?.(true);
       return true;
     }
+    const t = this.title;
+    if (t?.mesh.visible && p.x > t.x && p.x < t.x + t.w && this.H - p.y > t.y && this.H - p.y < t.y + t.h) this.titleJolt = 1;
     if (p.y < this.fluid.levelAt(p.x)) {
+      this.titleJolt = Math.max(this.titleJolt, 0.3);
       this.eco.click(p.x, p.y);
       this.reef?.startle(p.x, p.y, 1);
       this.fluid.blast(p.x, p.y, 60, 200);

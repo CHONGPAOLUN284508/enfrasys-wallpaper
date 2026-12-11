@@ -58,8 +58,14 @@ interface Thing {
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
-/** canvas px per drawn px */
-const S = 1.25;
+/** canvas px per drawn px: fine enough for the sprites' size on screen */
+const S = Math.min(3, 2.2 * Math.max(1, Math.min(1.5, window.devicePixelRatio || 1)));
+
+/** the decorations rendered in 3D by tools/blender/reef.py, by kind and colour (?painted shows the drawings) */
+const BAKED = new URLSearchParams(location.search).has('painted')
+  ? {}
+  : (import.meta.glob('../assets/reef/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>);
+const hex = (rgb: string) => rgb.split(',').map((v) => (+v).toString(16).padStart(2, '0')).join('');
 
 function seeded(seed: number) {
   let t = Math.floor(seed * 1e6) >>> 0;
@@ -613,6 +619,17 @@ export class Reef {
     if (kind === 'penguin') paintPenguin(ctx, cw, ch, 0);
     if (kind === 'sealion' || kind === 'seal' || kind === 'walrus') paintSeal(ctx, cw, ch, 0, kind === 'seal', kind === 'walrus');
     tex.needsUpdate = true;
+    // the 3D render of the same drawing replaces it once it has loaded
+    const url = BAKED[`../assets/reef/${kind}-${hex(color)}.webp`];
+    if (url) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        tex.needsUpdate = true;
+      };
+      img.src = url;
+    }
     this.things.push(t);
   }
 

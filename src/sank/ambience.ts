@@ -7,6 +7,8 @@
  * (?winter still means winter), until the menu changes them. ?screen=N
  * keeps a separate set of choices for each screen.
  */
+import THEMES from '../assets/title/themes.json';
+
 export type TimeOfDay = 'morning' | 'day' | 'evening' | 'night';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter' | 'rainy';
 
@@ -113,8 +115,68 @@ const SKIES: Record<TimeOfDay, Sky> = {
   },
 };
 
+/** 1 when the sun (or the moon) is on the right of the sky, -1 on the left; the Blender skies put it on the same side */
+export const sunSide = () => (SKIES[currentTime()].disc!.x < 0.5 ? -1 : 1);
+
 /** the sky for now, dimmed under rain clouds */
 export function sky(): Sky {
   const s = SKIES[currentTime()];
   return season === 'rainy' ? { ...s, disc: null, stars: false } : s;
 }
+
+// ------------------------------------------------- the Blender skies (tools/blender/sky.py)
+
+const SKY_URLS = import.meta.glob('../assets/sky/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+/** where the rendered skies put the horizon, a fraction of their height from the top */
+export const SKY_HORIZON = 0.62;
+const pictures = new Map<string, HTMLImageElement>();
+let skyLoaded: (() => void) | null = null;
+/** a picture arrived before anyone listened: tell the first listener */
+let missed = false;
+/** called when a rendered sky or headline arrives, so the page can redraw with it */
+export function onSkyLoaded(f: () => void) {
+  skyLoaded = f;
+  if (missed) {
+    missed = false;
+    f();
+  }
+}
+
+/** a rendered picture, once it has loaded (till then the painted stand-in shows) */
+function picture(urls: Record<string, string>, path: string): HTMLImageElement | null {
+  let img = pictures.get(path);
+  if (!img) {
+    const url = urls[path];
+    if (!url) return null;
+    img = new Image();
+    img.onload = () => (skyLoaded ? skyLoaded() : (missed = true));
+    img.src = url;
+    pictures.set(path, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+const skyKey = () => `${currentTime()}-${season === 'rainy' ? 'rain' : season === 'winter' ? 'snow' : 'clear'}`;
+
+/** the rendered sky for the time and weather */
+export const skyImage = () => picture(SKY_URLS, `../assets/sky/${skyKey()}.jpg`);
+
+// ------------------------------------------------- the Blender headline (tools/blender/title.py)
+
+const TITLE_URLS = import.meta.glob('../assets/title/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+/** the words the rendered headline spells (other words are typeset instead) */
+export const TITLE_WORDS = 'welcome to enfrasys';
+
+export interface WordTheme {
+  /** light words on a dark sky, or dark words on a bright one */
+  scheme: 'light' | 'dark';
+  face: string;
+  edge: string;
+  /** the glow round the words, the opposite of their colour */
+  halo: string;
+}
+/** the colours of the words for this sky, picked by title.py to read clearly on it */
+export const wordTheme = () => (THEMES as Record<string, WordTheme>)[skyKey()];
+
+/** the headline in 3D, lit and coloured for this sky */
+export const titleImage = () => picture(TITLE_URLS, `../assets/title/${currentTime()}-${wordTheme().scheme}.webp`);

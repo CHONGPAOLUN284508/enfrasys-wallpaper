@@ -30,6 +30,7 @@ void main(){
 }`;
 const BUBBLE_FRAG = /* glsl */ `
 varying float vA;
+uniform float uSide;   // the sun's side: 1 right, -1 left
 void main(){
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   q.y = -q.y;
@@ -38,8 +39,10 @@ void main(){
   // a thin bright rim (total reflection at the edge), a dark transparent body,
   // a sharp window highlight and a soft bounce light at the bottom
   float rim = smoothstep(0.68, 0.94, r) * (1.0 - smoothstep(0.94, 1.0, r));
-  float hi = exp(-dot(q - vec2(-0.34, 0.38), q - vec2(-0.34, 0.38)) * 38.0);
-  float lo = exp(-dot(q - vec2(0.2, -0.55), q - vec2(0.2, -0.55)) * 20.0) * 0.35;
+  vec2 hp = vec2(0.34 * uSide, 0.38);
+  vec2 lp = vec2(-0.2 * uSide, -0.55);
+  float hi = exp(-dot(q - hp, q - hp) * 38.0);
+  float lo = exp(-dot(q - lp, q - lp) * 20.0) * 0.35;
   vec3 c = vec3(0.82, 0.96, 1.0) * rim + vec3(1.0) * hi + vec3(0.6, 0.9, 0.95) * lo;
   float a = rim * 0.75 + hi * 0.95 + lo * 0.5 + 0.05;
   gl_FragColor = vec4(c, a * vA);
@@ -83,7 +86,7 @@ export class Effects {
     g.setAttribute('aB', this.bAttr);
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.maxBubbles * 3), 3));
     this.bMat = new THREE.ShaderMaterial({
-      uniforms: { uPR: { value: pr } },
+      uniforms: { uPR: { value: pr }, uSide: { value: 1 } },
       vertexShader: BUBBLE_VERT,
       fragmentShader: BUBBLE_FRAG,
       transparent: true,
@@ -111,6 +114,11 @@ export class Effects {
     this.mPoints = new THREE.Points(mg, this.mMat);
     this.mPoints.frustumCulled = false;
     overlay.add(this.mPoints);
+  }
+
+  /** which side the sun is on (1 right, -1 left): the bubbles' highlight faces it */
+  set side(s: number) {
+    this.bMat.uniforms.uSide.value = s;
   }
 
   bubble(x: number, y: number, r = rand(1.5, 4.5), vx = 0, vy = 0) {

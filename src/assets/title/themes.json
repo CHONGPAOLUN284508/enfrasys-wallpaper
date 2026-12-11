@@ -1,0 +1,86 @@
+{
+ "morning-clear": {
+  "scheme": "dark",
+  "contrast": 6.37,
+  "face": "#2a2470",
+  "edge": "#ff8c7a",
+  "halo": "#fff4f0"
+ },
+ "morning-rain": {
+  "scheme": "dark",
+  "contrast": 7.34,
+  "face": "#2a2470",
+  "edge": "#ff8c7a",
+  "halo": "#fff4f0"
+ },
+ "morning-snow": {
+  "scheme": "dark",
+  "contrast": 6.87,
+  "face": "#2a2470",
+  "edge": "#ff8c7a",
+  "halo": "#fff4f0"
+ },
+ "day-clear": {
+  "scheme": "dark",
+  "contrast": 5.18,
+  "face": "#0b3f80",
+  "edge": "#2ad1e8",
+  "halo": "#f2fbff"
+ },
+ "day-rain": {
+  "scheme": "dark",
+  "contrast": 4.85,
+  "face": "#0b3f80",
+  "edge": "#2ad1e8",
+  "halo": "#f2fbff"
+ },
+ "day-snow": {
+  "scheme": "dark",
+  "contrast": 4.67,
+  "face": "#0b3f80",
+  "edge": "#2ad1e8",
+  "halo": "#f2fbff"
+ },
+ "evening-clear": {
+  "scheme": "dark",
+  "contrast": 5.63,
+  "face": "#4a1450",
+  "edge": "#ff7b4a",
+  "halo": "#fff0e8"
+ },
+ "evening-rain": {
+  "scheme": "dark",
+  "contrast": 7.22,
+  "face": "#4a1450",
+  "edge": "#ff7b4a",
+  "halo": "#fff0e8"
+ },
+ "evening-snow": {
+  "scheme": "dark",
+  "contrast": 6.88,
+  "face": "#4a1450",
+  "edge": "#ff7b4a",
+  "halo": "#fff0e8"
+ },
+ "night-clear": {
+  "scheme": "light",
+  "contrast": 7.57,
+  "face": "#eaf6ff",
+  "edge": "#5fd4ff",
+  "halo": "#020814"
+ },
+ "night-rain": {
+  "scheme": "light",
+  "contrast": 11.73,
+  "face": "#eaf6ff",
+  "edge": "#5fd4ff",
+  "halo": "#020814"
+ },
+ "night-snow": {
+  "scheme": "light",
+  "contrast": 12.78,
+  "face": "#eaf6ff",
+  "edge": "#5fd4ff",
+  "halo": "#020814"
+ }
+}
