@@ -1,3 +1,4 @@
+import { bendPlane, moveRig, rig, type Rig } from './joints';
 import * as THREE from 'three';
 import type { EcoContext } from '../engine/eco/Ecosystem';
 import { Critters, SHEET_INFO, drawSheet } from './Critters';
@@ -14,7 +15,8 @@ import { Critters, SHEET_INFO, drawSheet } from './Critters';
  */
 type Kind = 'jelly' | 'seahorse' | 'star' | 'coral' | 'fan' | 'anemone' | 'clam' | 'shell' | 'snail' | 'penguin' | 'sealion' | 'seal' | 'walrus';
 /** the winter animals: in the water, up on the ice, or away */
-type Mode = 'hidden' | 'swim' | 'ice' | 'leave';
+/** 'out': swimming off to a side as the water freezes, to come back walking over the ice */
+type Mode = 'hidden' | 'swim' | 'ice' | 'leave' | 'out';
 const POLAR: Kind[] = ['penguin', 'sealion', 'seal', 'walrus'];
 export interface WinterView {
   active: boolean;
@@ -54,6 +56,12 @@ interface Thing {
   /** penguin flippers flapping, seal head raised: 0 … 1 */
   pose: number;
   alpha: number;
+  /** the seals' heads, tails and flippers (joints.ts) */
+  rig?: Rig;
+  /** a penguin's stride, stroke or kick: whole cycles */
+  cyc: number;
+  /** a standing penguin's head: which way (toward us, up, down), how far, where to, when next, which way after */
+  hd?: { g: number; v: number; aim: number; next: number; pend: number };
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -407,63 +415,6 @@ function paintShell(c: CanvasRenderingContext2D, W: number, H: number, rgb: stri
   }
 }
 
-function paintPenguin(c: CanvasRenderingContext2D, W: number, H: number, flap: number) {
-  c.clearRect(0, 0, W, H);
-  c.save();
-  c.scale(W / 70, H / 100);
-  // feet
-  c.fillStyle = '#f29a2e';
-  c.beginPath();
-  c.ellipse(30, 95, 7, 3.5, 0, 0, Math.PI * 2);
-  c.ellipse(43, 95, 7, 3.5, 0, 0, Math.PI * 2);
-  c.fill();
-  // body and head
-  const g = c.createLinearGradient(10, 0, 60, 0);
-  g.addColorStop(0, '#2b3444');
-  g.addColorStop(1, '#141a24');
-  c.fillStyle = g;
-  c.beginPath();
-  c.ellipse(35, 60, 22, 34, 0, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.arc(38, 26, 15, 0, Math.PI * 2);
-  c.fill();
-  // white belly and face
-  c.fillStyle = '#f6f8fb';
-  c.beginPath();
-  c.ellipse(39, 64, 15, 28, 0, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.ellipse(44, 30, 7, 8, 0, 0, Math.PI * 2);
-  c.fill();
-  // golden cheek, eye, beak
-  c.fillStyle = 'rgba(255,196,60,0.9)';
-  c.beginPath();
-  c.ellipse(41, 40, 6, 3.5, 0.4, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#111';
-  c.beginPath();
-  c.arc(45, 26, 2.2, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#f29a2e';
-  c.beginPath();
-  c.moveTo(50, 29);
-  c.lineTo(64, 32);
-  c.lineTo(50, 35);
-  c.closePath();
-  c.fill();
-  // the flipper, raised as it flaps
-  c.save();
-  c.translate(22, 48);
-  c.rotate(0.25 - flap * 1.1);
-  c.fillStyle = '#1b2230';
-  c.beginPath();
-  c.ellipse(0, 14, 5.5, 18, 0, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
-  c.restore();
-}
-
 function paintSeal(c: CanvasRenderingContext2D, W: number, H: number, head: number, pup: boolean, walrus = false) {
   c.clearRect(0, 0, W, H);
   c.save();
@@ -594,7 +545,7 @@ export class Reef {
     this.add('seahorse', 0.33, 70, 130, '245,170,70');
     this.add('seahorse', 0.8, 64, 120, '240,200,90');
     // winter only: they swim in when the water starts to freeze
-    for (let i = 0; i < 6; i++) this.add('penguin', 0.15 + i * 0.12, 90, 128, '');
+    for (let i = 0; i < 6; i++) this.add('penguin', 0.15 + i * 0.12, 150, 150, '');
     this.add('sealion', 0.72, 230, 115, '');
     this.add('seal', 0.3, 160, 80, '');
     this.add('walrus', 0.5, 270, 135, '');
@@ -607,8 +558,8 @@ export class Reef {
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
-    const geo = new THREE.PlaneGeometry(w, h);
     const polar = POLAR.includes(kind);
+    const geo = polar ? bendPlane(w, h) : new THREE.PlaneGeometry(w, h);
     const swimmer = kind === 'jelly' || kind === 'seahorse' || polar;
     // the seabed things stand on their base, so they sway about it
     if (!swimmer) geo.translate(0, h / 2, 0);
@@ -617,14 +568,14 @@ export class Reef {
     mesh.renderOrder = polar ? 7.5 : swimmer ? 7 : kind === 'star' || kind === 'shell' || kind === 'snail' ? 6 : 5.5;
     (swimmer ? this.groups.fish : this.groups.seabed).add(mesh);
     const seed = Math.random();
-    const t: Thing = { kind, canvas, ctx, tex, mesh, w, h, fx, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, wait: rand(1, 6), phase: rand(0, 6), react: 0, open: 1, facing: Math.random() < 0.5 ? 1 : -1, color, seed, frame: 0, mode: polar ? 'hidden' : 'swim', prone: 0, pose: 0, alpha: polar ? 0 : 1 };
+    const t: Thing = { kind, canvas, ctx, tex, mesh, w, h, fx, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, wait: rand(1, 6), phase: rand(0, 6), react: 0, open: 1, facing: Math.random() < 0.5 ? 1 : -1, color, seed, frame: 0, mode: polar ? 'hidden' : 'swim', prone: 0, pose: 0, alpha: polar ? 0 : 1, cyc: 0 };
+    if (polar && kind !== 'penguin') t.rig = rig(mesh.material as THREE.Material, kind, w, h, false);
     const cw = canvas.width;
     const ch = canvas.height;
     if (kind === 'seahorse') paintSeahorse(ctx, cw, ch, color);
     if (kind === 'star') paintStar(ctx, cw, ch, color, seed);
     if (kind === 'coral' || kind === 'fan') paintCoral(ctx, cw, ch, color, seed, kind === 'fan');
     if (kind === 'shell' || kind === 'snail') paintShell(ctx, cw, ch, color, kind === 'snail');
-    if (kind === 'penguin') paintPenguin(ctx, cw, ch, 0);
     if (kind === 'sealion' || kind === 'seal' || kind === 'walrus') paintSeal(ctx, cw, ch, 0, kind === 'seal', kind === 'walrus');
     tex.needsUpdate = true;
     // the 3D render of the same drawing replaces it once it has loaded
@@ -862,6 +813,34 @@ export class Reef {
   }
 
   /** penguins, the sea lion and the seal pup: winter only */
+  /** a standing penguin turns its head toward us, up or down (frames 12-19 of its sheet), through ahead between */
+  private penguinLook(t: Thing, dt: number) {
+    const CH = [[0, 1, 2, 3], [0, 4, 5], [0, 6, 7]];
+    const h = (t.hd ??= { g: 0, v: 0, aim: 0, next: 0, pend: -1 });
+    h.next -= dt;
+    if (h.next <= 0) {
+      h.next = rand(0.8, 3.5);
+      const g = Math.random() < 0.5 ? 0 : Math.random() < 0.5 ? 1 : 2;
+      if (Math.random() < 0.35) h.aim = 0;
+      else if (g === h.g || h.v < 0.05) {
+        h.g = g;
+        h.aim = rand(0.5, 1);
+      } else {
+        h.aim = 0;
+        h.pend = g;
+      }
+    }
+    if (h.pend >= 0 && h.v < 0.05) {
+      h.g = h.pend;
+      h.pend = -1;
+      h.aim = rand(0.5, 1);
+    }
+    if (t.react > 0.4) h.aim = 0;
+    h.v += clamp(h.aim - h.v, -dt * 3, dt * 3);
+    const ch = CH[h.g];
+    return ch[Math.round(h.v * (ch.length - 1))];
+  }
+
   private updatePolar(t: Thing, dt: number, c: EcoContext, w: WinterView | null, reveal: number) {
     const k = this.k;
     const m = t.mesh;
@@ -870,17 +849,36 @@ export class Reef {
     const iceUp = on && w!.freeze > 0.45 && (w!.phase === 'freezing' || w!.phase === 'frozen');
     const level = c.fluid.levelAt(clamp(t.x, 0, c.W - 1));
     const v = { x: 0, y: 0 };
+    // just out of sight beside the tank
+    const edge = Math.max(t.w, t.h) * k * 0.5 + 40 * k;
     // what to do now
     if (t.mode === 'hidden' && on) {
-      t.mode = 'swim';
       const left = Math.random() < 0.5;
-      t.x = left ? -80 : c.W + 80;
-      t.y = this.floor + rand(0.3, 0.7) * (level - this.floor);
+      t.x = left ? -edge : c.W + edge;
       t.tx = rand(0.15, 0.85) * c.W;
-      t.ty = t.y;
       t.vx = t.vy = 0;
+      if (iceUp) {
+        // frozen already: it walks in over the ice
+        t.mode = 'ice';
+        t.y = level;
+        t.prone = 0;
+        t.wait = rand(4, 8);
+      } else {
+        t.mode = 'swim';
+        t.y = this.floor + rand(0.3, 0.7) * (level - this.floor);
+        t.ty = t.y;
+      }
     }
-    if (t.mode === 'swim' && iceUp) t.mode = 'ice';
+    // the water freezing over: swim off to a side and come back walking on the ice (never up through it)
+    if (t.mode === 'swim' && iceUp) t.mode = 'out';
+    if (t.mode === 'out' && (t.x < -edge || t.x > c.W + edge)) {
+      t.mode = 'ice';
+      t.y = level;
+      t.vx = t.vy = 0;
+      t.prone = 0;
+      t.tx = t.x < 0 ? rand(0.08, 0.4) * c.W : rand(0.6, 0.92) * c.W;
+      t.wait = rand(4, 8);
+    }
     if (t.mode === 'ice' && !iceUp) {
       // the ice broke under them: back into the water
       t.mode = 'swim';
@@ -896,9 +894,9 @@ export class Reef {
     t.pose = Math.max(0, t.pose - dt * 0.8);
     t.wait -= dt;
     const penguin = t.kind === 'penguin';
-    if (t.mode === 'swim' || t.mode === 'leave') {
+    if (t.mode === 'swim' || t.mode === 'leave' || t.mode === 'out') {
       // swimming: dart from spot to spot, carried by the water
-      if (t.mode === 'leave') t.tx = t.x < c.W / 2 ? -300 : c.W + 300;
+      if (t.mode !== 'swim') t.tx = t.x < c.W / 2 ? -edge - 300 : c.W + edge + 300;
       else if (t.wait <= 0 || Math.abs(t.tx - t.x) < 20) {
         t.tx = rand(0.08, 0.92) * c.W;
         t.ty = this.floor + rand(0.2, 0.8) * (level - this.floor);
@@ -917,8 +915,8 @@ export class Reef {
       t.vy = clamp(t.vy, -vyMax, vyMax);
       t.x += (t.vx + v.x * 0.6) * dt;
       t.y += (t.vy + v.y * 0.6) * dt;
-      // once the surface has frozen they climb up onto it
-      const top = level - (iceUp ? 0 : 30 * k);
+      // under the surface (and under the ice, which they never come up through)
+      const top = level - 30 * k;
       t.y = clamp(t.y, this.floor + 30 * k, top);
       if (Math.abs(t.vx) > 5) t.facing = t.vx > 0 ? 1 : -1;
       t.prone += (1 - t.prone) * Math.min(1, dt * 4);
@@ -953,28 +951,46 @@ export class Reef {
     t.alpha += (1 - t.alpha) * Math.min(1, dt * 2);
     const parent = t.mode === 'ice' ? this.overlay : this.groups.fish;
     if (m.parent !== parent) parent.add(m);
-    // pose: a penguin stands, or lies along its slide or its swim; a seal always lies
     const half = t.h * k * 0.5;
-    const lie = penguin ? t.prone : 1;
-    const ang = penguin ? lie * (Math.PI / 2) * -t.facing : 0;
-    const waddle = penguin && t.mode === 'ice' && lie < 0.5 ? Math.sin(this.clock * 9) * 0.12 * Math.min(1, Math.abs(t.vx) / 20) : 0;
     const swimTilt = t.mode !== 'ice' ? clamp(Math.atan2(t.vy, Math.abs(t.vx) + 30), -0.6, 0.6) * t.facing : 0;
-    m.rotation.z = ang + waddle + swimTilt * lie;
     m.scale.set(t.facing * k, k, 1);
-    const lift = penguin ? half * (1 - lie) + t.w * k * 0.5 * lie : half;
-    m.position.set(t.x, t.y + (t.mode === 'ice' ? lift : 0), 0);
-    // flippers flap, heads lift and look about
-    const pose = penguin ? Math.max(t.pose * (0.5 + 0.5 * Math.sin(this.clock * 18)), t.mode !== 'ice' ? 0.5 + 0.5 * Math.sin(this.clock * 10) : 0) : Math.max(t.pose, 0.35 + 0.35 * Math.sin(this.clock * 0.6 + t.seed * 9));
-    if (t.frame++ % 3 === 0) {
-      const W = t.canvas.width;
-      const H = t.canvas.height;
-      const n = SHEET_INFO[t.kind]?.frames ?? 0;
-      // the 3D render of this pose (tools/blender/polar.py), or the drawing while it loads
-      if (!n || !drawSheet(t.ctx, W, H, t.kind, Math.round(pose * (n - 1)))) {
-        if (penguin) paintPenguin(t.ctx, W, H, pose);
-        else paintSeal(t.ctx, W, H, pose, t.kind === 'seal', t.kind === 'walrus');
+    if (penguin) {
+      // three 3D sheets (tools/blender/polar.py): standing (a waddle, head turns), on its belly, flying under water
+      const wet = t.mode !== 'ice';
+      const slide = !wet && t.prone >= 0.5;
+      let sheet = 'penguin';
+      let f: number;
+      if (wet) {
+        t.cyc += dt * (2 + t.react * 3 + Math.hypot(t.vx, t.vy) / (120 * k));
+        sheet = 'penguin-swim';
+        f = (t.cyc % 1) * 12;
+      } else if (slide) {
+        t.cyc += dt * 2.4;
+        sheet = 'penguin-slide';
+        f = (t.cyc % 1) * 6;
+      } else if (Math.abs(t.vx) > 6 * k) {
+        t.cyc += (Math.abs(t.vx) * dt) / (26 * k); // a stride every ~26 px it walks: the feet don't skate
+        f = (t.cyc % 1) * 12;
+      } else f = 12 + this.penguinLook(t, dt);
+      // standing, it tips forward as it drops onto its belly; in the water it slants along its swim
+      m.rotation.z = wet ? swimTilt : slide ? 0 : -t.facing * t.prone * 1.1;
+      // the sheets stand it on their foot, 4% up
+      m.position.set(t.x, t.y + (wet ? 0 : half * 0.92), 0);
+      if (t.frame++ % 2 === 0 && drawSheet(t.ctx, t.canvas.width, t.canvas.height, sheet, Math.floor(f))) t.tex.needsUpdate = true;
+    } else {
+      // a seal lies along the ice or its swim; its head lifts (the sheet) and looks about, flippers and tail move (joints.ts)
+      m.rotation.z = swimTilt;
+      m.position.set(t.x, t.y + (t.mode === 'ice' ? half : 0), 0);
+      if (t.rig) moveRig(t.rig, dt, { look: NaN, fright: t.react, held: !!m.userData.held, speed: Math.min(1.5, Math.hypot(t.vx, t.vy) / (90 * k)), lead: 0 });
+      const pose = Math.max(t.pose, 0.35 + 0.35 * Math.sin(this.clock * 0.6 + t.seed * 9));
+      if (t.frame++ % 3 === 0) {
+        const W = t.canvas.width;
+        const H = t.canvas.height;
+        const n = SHEET_INFO[t.kind]?.frames ?? 0;
+        // the 3D render of this pose (tools/blender/polar.py), or the drawing while it loads
+        if (!n || !drawSheet(t.ctx, W, H, t.kind, Math.round(pose * (n - 1)))) paintSeal(t.ctx, W, H, pose, t.kind === 'seal', t.kind === 'walrus');
+        t.tex.needsUpdate = true;
       }
-      t.tex.needsUpdate = true;
     }
     t.react = Math.max(0, t.react - dt * 0.5);
     mat.opacity = t.alpha * reveal;

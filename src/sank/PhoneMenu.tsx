@@ -3,7 +3,8 @@ import gsap from 'gsap';
 import { Glyph } from '../ui/icons';
 import type { WinterControls } from './GlassPanel';
 import type { MotionState } from './PhoneMotion';
-import { SEASONS, TIMES, type Scene } from './ambience';
+import { FONTS, SEASONS, TIMES, type Scene, type TitleFont } from './ambience';
+import { pageWords } from './page';
 
 /** what window.sank.menu drives (and the tests read) */
 export interface PhoneMenuApi {
@@ -32,15 +33,23 @@ export interface PhoneControls {
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-const LINKS = ['Explore', 'Experiments', 'Gallery', 'Docs'];
+const FONT_LOOK: Record<TitleFont, [string, string]> = {
+  '3d': ['3D', "800 14px Montserrat, Inter, sans-serif"],
+  bold: ['Bold', "800 14px Montserrat, Inter, sans-serif"],
+  script: ['Script', "400 19px 'Great Vibes', serif"],
+  serif: ['Serif', "italic 400 17px 'Instrument Serif', serif"],
+  clean: ['Clean', '700 14px Inter, sans-serif'],
+};
+/** the words' colours on offer, besides the sky's own */
+const SWATCHES = ['#ffffff', '#d8f6ff', '#7af2df', '#12b5a5', '#1f6fd1', '#1b2a6b', '#8e5cf7', '#ff7eb6', '#ff6f61', '#ff9a3d', '#ffd54a', '#111418'];
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * A phone's top bar (the page's header): only a menu button, in the top
  * right corner of the page.
- * It opens a menu over the page with its links and Get Started, then the
- * controls (the desktop's panel: Play, and the Winter Edition);
+ * It opens a menu over the page with the wallpaper's words (typed, with a
+ * font and a colour), then the controls (the scene, Play, and the Winter Edition);
  * the button turns into an X, and the X, a tap anywhere outside the menu, or
  * Escape closes it. The motion is a gsap tween, so a film captured on the
  * engine's manual clock steps it frame by frame like everything else (no CSS
@@ -71,7 +80,7 @@ export function PhoneMenu({
     const burger = burgerRef.current!;
     const menu = menuRef.current!;
     const scrim = scrimRef.current!;
-    const items = Array.from(menu.querySelectorAll<HTMLElement>('.lv-menu-item, .lv-menu-sec, .lv-menu-grid, .lv-menu-row, .lv-menu-slider'));
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('.lv-menu-sec, .lv-menu-grid, .lv-menu-row, .lv-menu-slider, .lv-menu-field, .lv-menu-swatches, .lv-menu-note'));
     const s = { p: 0, open: false };
     let tween: gsap.core.Tween | null = null;
     const draw = () => {
@@ -131,10 +140,27 @@ export function PhoneMenu({
     };
   }, [apiRef]);
 
-  const pick = (e: { preventDefault(): void }) => {
-    e.preventDefault();
-    apiRef.current?.close();
-  };
+  // the words as typed, kept apart till Apply; filled with what the page shows each time the menu opens
+  const [draft, setDraft] = useState({ eye: '', h1: '', sub: '', word: '' });
+  useEffect(() => {
+    if (!open) return;
+    const w = pageWords();
+    setDraft({ eye: w.eye, h1: w.h1, sub: `${w.sub1} ${w.sub2}`.trim(), word: c.scene.word ?? 'ENFRASYS' });
+  }, [open, c.scene.word]);
+  const field = (k: keyof typeof draft, label: string, max: number) => (
+    <label className="lv-menu-field">
+      <span>{label}</span>
+      <input
+        type="text"
+        value={draft[k]}
+        maxLength={max}
+        spellCheck={false}
+        data-ctl={`words-${k}`}
+        onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+        onKeyDown={(e) => e.key === 'Enter' && c.setScene({ ...draft })}
+      />
+    </label>
+  );
   // a control that makes something happen in the tank closes the menu, so it can be seen
   const run = (a: string) => () => {
     c.act(a);
@@ -160,20 +186,43 @@ export function PhoneMenu({
         </button>
       </header>
       <nav id="lv-menu" className={`lv-menu${wide ? ' wide' : ''}`} ref={menuRef} aria-label="Menu">
-        {LINKS.map((l) => (
-          <a key={l} className="lv-menu-item" href="#" onClick={pick}>
-            {l}
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 6l6 6-6 6" />
-            </svg>
-          </a>
-        ))}
-        <button className="lv-menu-item lv-menu-cta" onClick={pick}>
-          Get Started
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
-        </button>
+        <div className="lv-menu-words" role="group" aria-label="Wallpaper words">
+          <div className="lv-menu-sec">Words</div>
+          {field('eye', 'Small line', 60)}
+          {field('h1', 'Title', 60)}
+          {field('sub', 'Subtitle', 80)}
+          {field('word', 'Floating word', 12)}
+          <div className="lv-menu-row">
+            <button className="lv-menu-b on" data-ctl="words-apply" onClick={() => c.setScene({ ...draft })}>
+              Apply
+            </button>
+            <button
+              className="lv-menu-b"
+              data-ctl="words-reset"
+              onClick={() => c.setScene({ eye: undefined, h1: undefined, sub: undefined, word: undefined, font: '3d', color: 'auto' })}
+            >
+              Reset
+            </button>
+          </div>
+          <div className="lv-menu-note">On a Lively wallpaper, typing needs Wallpaper input set to Mouse &amp; Keyboard.</div>
+          <div className="lv-menu-sec">Title font</div>
+          <div className="lv-menu-grid">
+            {FONTS.map((f) => (
+              <button key={f} className={`lv-menu-b${c.scene.font === f ? ' on' : ''}`} data-ctl={`font-${f}`} aria-pressed={c.scene.font === f} style={{ font: FONT_LOOK[f][1] }} onClick={() => c.setScene({ font: f })}>
+                {FONT_LOOK[f][0]}
+              </button>
+            ))}
+          </div>
+          <div className="lv-menu-sec">Colour</div>
+          <div className="lv-menu-swatches">
+            <button className={`lv-menu-sw auto${c.scene.color === 'auto' ? ' on' : ''}`} data-ctl="color-auto" aria-pressed={c.scene.color === 'auto'} aria-label="Follows the sky" onClick={() => c.setScene({ color: 'auto' })}>
+              Sky
+            </button>
+            {SWATCHES.map((h) => (
+              <button key={h} className={`lv-menu-sw${c.scene.color === h ? ' on' : ''}`} data-ctl={`color-${h.slice(1)}`} aria-pressed={c.scene.color === h} aria-label={h} style={{ background: h }} onClick={() => c.setScene({ color: h })} />
+            ))}
+          </div>
+        </div>
         <div className="lv-menu-ctl" role="group" aria-label="Aqua controls">
           <div className="lv-menu-sec">Light</div>
           <div className="lv-menu-grid">

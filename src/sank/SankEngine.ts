@@ -49,12 +49,14 @@ type Rest = ['level' | 'floor', number];
 // where a letter rests: riding the surface, or half under
 const RIDE = { fy: 0.585, density: 0.52, rest: ['level', 0] as Rest };
 const HALF = { fy: 0.665, density: 0.84, rest: ['level', -0.28] as Rest };
-const WORD: [string, typeof RIDE, number][] = [
-  ['E', RIDE, 0.05], ['N', HALF, -0.04], ['F', RIDE, 0.06], ['R', HALF, -0.05],
-  ['A', RIDE, 0.04], ['S', HALF, -0.06], ['Y', RIDE, 0.05], ['S', HALF, -0.04],
-];
-/** ENFRASYS in a row across the tank, every letter afloat, riding the surface or half under, so the word reads */
-const DIGITS: DigitDef[] = WORD.map(([ch, at, angle], i) => ({ ch, fx: 0.12 + (0.76 * i) / (WORD.length - 1), angle, ...at }));
+/** the floating word (the menu can change it): its letters in a row across the tank, all afloat,
+ * riding the surface or half under in turn so the word reads; a space leaves a gap */
+const WORD = [...(scene.word ?? 'ENFRASYS')].slice(0, 12);
+const DIGITS: DigitDef[] = WORD.flatMap((ch, slot) => {
+  if (!ch.trim()) return [];
+  const i = WORD.slice(0, slot).filter((c) => c.trim()).length;
+  return [{ ch, fx: WORD.length < 2 ? 0.5 : 0.12 + (0.76 * slot) / (WORD.length - 1), angle: (i % 2 ? -1 : 1) * (0.04 + 0.01 * (i % 3)), ...(i % 2 ? HALF : RIDE) }];
+});
 
 /** travelling swells: wavelength (fraction of the tank), push (px/s²),
  *  direction, phase */
@@ -292,7 +294,7 @@ export class SankEngine {
   }
 
   /** the rendered headline on a quad just in front of the sky: the water still bends it, and it moves on its own */
-  private placeTitle(t: { img: HTMLImageElement; x: number; y: number; w: number; h: number } | null) {
+  private placeTitle(t: { img: HTMLImageElement | HTMLCanvasElement; x: number; y: number; w: number; h: number } | null) {
     if (!t) {
       if (this.title) this.title.mesh.visible = false;
       return;
@@ -473,8 +475,8 @@ export class SankEngine {
 
     // the digits: real 3D type cut from Inter Bold's outlines
     const face = FACES.find((f) => f.family === 'Inter' && f.weight === 700)!;
-    // shortcut: sized so 8 letters fit across the tank; retune if WORD changes length a lot
-    const fontSize = Math.min(ph ? 868 * ph.unit * 0.39 : H * 0.39, W / (DIGITS.length * 1.3));
+    // sized so the word's letters (and its gaps) fit across the tank
+    const fontSize = Math.min(ph ? 868 * ph.unit * 0.39 : H * 0.39, W / (Math.max(3, WORD.length) * 1.3));
     for (let i = 0; i < DIGITS.length; i++) {
       const d = DIGITS[i];
       const tg = await typeGeometry(face.woff, { chars: [{ ch: d.ch, x: 0 }], baseline: 0, fontSize }, fontSize * 0.2, {
@@ -1100,6 +1102,7 @@ export class SankEngine {
     const b = this.world.pick(p.x, p.y, this.phone ? 18 : 8);
     // in winter a click on the ice (or a piece held in it) knocks on it
     if (this.winter?.tap(p.x, p.y, b)) {
+      this.winter.press(p.x, p.y);
       this.iceJolt = 1;
       this.titleJolt = Math.max(this.titleJolt, 0.5);
       this.reef?.startle(p.x, p.y, 1);
@@ -1146,6 +1149,7 @@ export class SankEngine {
     this.pointer.lastT = now;
     this.pointer.inside = p.x >= 0 && p.x <= this.W && p.y >= 0 && p.y <= this.H;
     if (this.grab) return;
+    if (this.pointer.down) this.winter?.drag(p.x, p.y);
     if (this.winter?.isIce(p.x, p.y)) return;
     const sp = Math.hypot(this.pointer.vx, this.pointer.vy);
     if (this.pointer.inside && sp > 30 && p.y < this.fluid.levelAt(p.x) + 10) {
@@ -1156,6 +1160,7 @@ export class SankEngine {
 
   pointerUp() {
     this.pointer.down = false;
+    this.winter?.lift();
     this.grip.release(this.pointer.vx, this.pointer.vy);
     if (!this.grab) return;
     const b = this.grab.body;

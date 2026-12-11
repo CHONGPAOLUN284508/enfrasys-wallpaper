@@ -3,7 +3,7 @@ The polar animals for critters.py: emperor penguins, a harp seal pup, a sea lion
 a polar bear and an arctic fox, modelled in 3D and posed frame by frame.
 
 Each registers in critters.ANIMALS; frames run along the motion the page drives:
-- penguin: the flippers from at its sides to held out (Reef's flap, 0..1)
+- penguin: a waddle and head looks; penguin-slide: on its belly; penguin-swim: the flipper beat
 - seal, sealion, walrus: the head from resting to raised (Reef's pose, 0..1)
 - bear: a walk (12 frames) then two frames sitting; fox: a trot (12 frames)
 """
@@ -137,19 +137,114 @@ def penguin_parts(look, mats):
     return parts, None
 
 
-def penguin_pose(look, rest, info, phase):
-    """phase 0..1 along the flap: from at its sides to held well out"""
-    ang = 1.05 * phase
+PK = 118.0                     # design px per unit in all three penguin sheets, so it never changes size
+SHOULDER = (0.005, 0.15, 0.645)
+
+
+def _neck(V, z, angle, axis, d=0.0, z0=0.56, z1=0.78, n=10):
+    """turn the head through the neck about `axis` by `angle`: nothing below z0 moves, the head above z1
+    turns rigidly. z is each vertex's height at rest; d sets the pivots off the spine (in body
+    half-depths) toward the inside of a bend, so the nape or throat folds smoothly instead of creasing"""
+    x, a, _ = _penguin_profile()
+    dz = (z1 - z0) / n
+    for i in range(n - 1, -1, -1):              # from the top: a lower turn never moves a higher pivot
+        zi = z0 + i * dz
+        piv = np.array([np.interp(zi, PZ, x) + d * np.interp(zi, PZ, a), 0.0, zi])
+        V = turn(V, piv, axis, angle / n, np.clip((z - zi) / dz, 0, 1))
+    return V
+
+
+def _flipper(V, sg, out, back=0.0, stroke=0.0):
+    """out: lifted away from the side; back: swung toward the tail; stroke: about the body's long axis"""
+    piv = np.array([SHOULDER[0], sg * SHOULDER[1], SHOULDER[2]])
+    V = turn(V, piv, (0, 1, 0), back)
+    V = turn(V, piv, (1, 0, 0), sg * out)
+    return turn(V, piv, (0, 0, 1), -sg * stroke)
+
+
+def _penguin(rest, head=None, flip=(0.36, 0.3, 0.0), feet=None, body=None):
+    """one pose: head(V, z) bends the neck; flip is (out, back, stroke) or a function of sg;
+    feet(V, sg) moves a foot; body(V) moves the whole bird last"""
     out = []
     for p in rest:
-        V = p.v
+        V, z = p.v, p.v[:, 2]
+        sg = -1 if V[:, 1].mean() < 0 else 1
         if p.name.startswith('flip'):
-            sg = -1 if p.name == 'flip-near' else 1
-            piv = np.array([0.0, sg * 0.14, 0.62])
-            V = turn(V, piv, (0, 1, 0), 0.85 * phase)
-            V = turn(V, piv, (1, 0, 0), -sg * 0.45 * phase)
+            V = _flipper(V, sg, *(flip(sg) if callable(flip) else flip))
+        elif p.name == 'foot':
+            if feet:
+                V = feet(V, sg)
+        elif p.name != 'tail' and head:
+            V = head(V, z)
+        if body:
+            V = body(V)
         out.append(p.copy_with(V))
     return out
+
+
+LOOKS = [(0, 'z'), (-0.5, 'z'), (-0.95, 'z'), (-1.3, 'z'), (-0.4, 'y'), (-0.75, 'y'), (0.42, 'y'), (0.8, 'y')]
+
+
+def penguin_pose(look, rest, info, phase):
+    """frames 0-11 a waddling stride (two steps), 12-19 standing with the head still, turned toward us,
+    tipped up or bowed down (Reef steps through them)"""
+    i = int(round(phase * 20))
+    if i >= 12:
+        ang, ax = LOOKS[i - 12]
+        axis = (0, 0, 1) if ax == 'z' else (0, 1, 0)
+        d = 0.0 if ax == 'z' else (-0.35 if ang < 0 else 0.35)
+        return _penguin(rest, head=lambda V, z: _neck(V, z, ang, axis, d))
+    f = i / 12
+    s, lift = 0.055, 0.022
+    roll = 0.09 * math.sin(2 * math.pi * f)                     # leaning over the foot it stands on
+    rock = 0.035 * math.sin(4 * math.pi * f)
+    bob = 0.007 * math.cos(4 * math.pi * f)
+    ground = np.array([0.06, 0.0, 0.0])
+
+    def feet(V, sg):
+        q = (f + (0.0 if sg < 0 else 0.5)) % 1
+        if q < 0.5:                                              # planted while the body passes over
+            return V + np.array([s - 4 * s * q, 0, 0])
+        u = (q - 0.5) * 2                                        # lifted and brought forward
+        return V + np.array([-s + 2 * s * (0.5 - 0.5 * math.cos(math.pi * u)), 0, lift * math.sin(math.pi * u)])
+
+    def lean(V):
+        V = turn(V, ground, (1, 0, 0), roll)
+        V = turn(V, ground, (0, 1, 0), rock)
+        return V + np.array([0, 0, bob])
+
+    out = _penguin(rest, head=lambda V, z: _neck(V, z, -roll * 0.8, (1, 0, 0)),
+                   flip=lambda sg: (0.36, 0.3 + 0.12 * sg * math.sin(2 * math.pi * f), 0.0), feet=feet)
+    return [p.copy_with(lean(p.v)) if p.name != 'foot' else p for p in out]
+
+
+def penguin_slide(look, rest, info, phase):
+    """on its belly, head up and looking ahead, flippers out, feet pushing by turns"""
+    f = phase
+    mid = np.array([0.0, 0.0, 0.45])
+
+    def feet(V, sg):
+        heel = np.array([0.04, sg * 0.06, 0.02])
+        return turn(V, heel, (0, 1, 0), 0.75 + 0.45 * math.sin(2 * math.pi * f + (0 if sg < 0 else math.pi)))
+
+    return _penguin(rest, head=lambda V, z: _neck(V, z, -1.62, (0, 1, 0), -0.35),
+                    flip=lambda sg: (0.55, 0.15, 0.25 * math.sin(2 * math.pi * f)), feet=feet,
+                    body=lambda V: turn(V, mid, (0, 1, 0), 1.47))
+
+
+def penguin_swim(look, rest, info, phase):
+    """flying under water: level, head leading, both flippers beating together, feet trailing"""
+    f = phase
+    mid = np.array([0.0, 0.0, 0.45])
+    st = 0.75 * math.sin(2 * math.pi * f)
+
+    def feet(V, sg):
+        heel = np.array([0.04, sg * 0.06, 0.02])
+        return turn(V, heel, (0, 1, 0), 1.25 + 0.12 * math.sin(2 * math.pi * f + 1.5))
+
+    return _penguin(rest, head=lambda V, z: _neck(V, z, -1.5, (0, 1, 0), -0.35),
+                    flip=(1.2, 0.0, st), feet=feet,
+                    body=lambda V: turn(V, mid, (0, 1, 0), math.pi / 2 + 0.05 * math.sin(2 * math.pi * f + 1.2)))
 
 
 # ------------------------------------------------------------ seals
@@ -499,8 +594,11 @@ def _register():
     for look, c in SEALS.items():
         C.ANIMALS[look] = dict(size=c['size'], frames=12, water=False, elev=7,
                                materials=seal_materials, rest=seal_parts, pose=seal_pose)
-    C.ANIMALS['penguin'] = dict(size=(90, 128), frames=12, water=False, elev=6,
-                                materials=penguin_materials, rest=penguin_parts, pose=penguin_pose)
+    # one size and scale for all three, so it can switch between them in Reef
+    for look, frames, pose, align in (('penguin', 20, penguin_pose, 'bottom'), ('penguin-slide', 6, penguin_slide, 'bottom'),
+                                      ('penguin-swim', 12, penguin_swim, 'center')):
+        C.ANIMALS[look] = dict(size=(150, 150), frames=frames, water=False, elev=6, k=PK, align=align,
+                               materials=penguin_materials, rest=penguin_parts, pose=pose)
     for look, q in QUADS.items():
         def pose(look_, rest, info, phase, q=q):
             n = 12

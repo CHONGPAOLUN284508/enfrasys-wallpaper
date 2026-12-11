@@ -394,7 +394,7 @@ def sheet(frames_png, out_path, cols=COLS, quality=88, alpha_quality=100):
 
 # ------------------------------------------------------------ fitting the frames
 
-def fit(frames, box, elev, margin=0.04):
+def fit(frames, box, elev, margin=0.04, k=None, align='center'):
     """scale and shift every frame alike so the whole motion fills the frame box
     (x0, z0, w, h) as the camera sees it, with a margin"""
     e = math.radians(elev)
@@ -402,9 +402,13 @@ def fit(frames, box, elev, margin=0.04):
     sx = allv[:, 0]
     sy = allv[:, 1] * math.sin(e) + allv[:, 2] * math.cos(e)
     x0, z0, w, h = box
-    k = min(w * (1 - 2 * margin) / np.ptp(sx), h * (1 - 2 * margin) / np.ptp(sy))
+    if k is None:
+        k = min(w * (1 - 2 * margin) / np.ptp(sx), h * (1 - 2 * margin) / np.ptp(sy))
+    assert np.ptp(sx) * k <= w and np.ptp(sy) * k <= h * (1 - margin), ('does not fit', np.ptp(sx) * k, np.ptp(sy) * k)
     mx, my = (sx.min() + sx.max()) / 2, (sy.min() + sy.max()) / 2
     cx, cz = x0 + w / 2, z0 + h / 2
+    if align == 'bottom':                       # standing on the frame's foot, wherever the motion reaches
+        my, cz = sy.min(), z0 + h * margin
     out = []
     for parts in frames:
         res = []
@@ -1177,7 +1181,7 @@ def bake(look, out_dir, tmp, samples):
     rest, info = spec['rest'](look, mats)
     frames = [spec['pose'](look, rest, info, i / spec['frames']) for i in pick]
     box = (-sw / 2, -sh / 2, sw, sh)
-    frames, k = fit(frames, box, spec['elev'])
+    frames, k = fit(frames, box, spec['elev'], k=spec.get('k'), align=spec.get('align', 'center'))
     camera(box, spec['elev'])
     pngs = []
     import time

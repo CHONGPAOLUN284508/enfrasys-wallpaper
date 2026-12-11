@@ -136,6 +136,7 @@ export class Grip {
       px: 0, py: 0, pullT: 0, biteT: rand(0.15, 0.35), snap: 0, rot: b.mesh.rotation.z, spin: rand(-5, 5), restY: m.y, done: false,
     };
     b.start();
+    b.mesh.userData.held = true;
     // the others nearby take fright
     e.eco.click(x, y);
     e.reef?.startle(x, y, 0.5);
@@ -425,6 +426,7 @@ export class Grip {
     const h = this.held;
     if (!h) return;
     this.held = null;
+    h.b.mesh.userData.held = false;
     const e = this.e;
     if (escape) {
       const a = Math.atan2(h.py, h.px || 1e-3);

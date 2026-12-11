@@ -280,6 +280,8 @@ interface Fish {
   vy: number;
   facing: number;
   scaleX: number;
+  /** the body's slant, which follows where it swims a moment late (the head leads) */
+  tilt: number;
   size: number;
   speed: number;
   tx: number;
@@ -299,7 +301,7 @@ interface Fish {
 }
 
 const FISH_VERT = /* glsl */ `
-uniform float uPhase; uniform float uTail; uniform float uAmp; uniform float uLen;
+uniform float uPhase; uniform float uTail; uniform float uAmp; uniform float uLen; uniform float uBend;
 varying vec2 vUv; varying float vFold;
 void main(){
   vUv = uv;
@@ -314,6 +316,9 @@ void main(){
   float pivot = (uTail - 0.5) * uLen;
   if (u < uTail) p.x = pivot + (p.x - pivot) * fold;
   p.y += sin(uPhase - u * 5.0) * uAmp * (1.0 - u) * 0.6;
+  // the head leads a climb or a dive: the front of the body bends ahead of the rest
+  float hb = smoothstep(0.4, 1.0, u);
+  p.y += uBend * hb * hb * uLen * 0.3;
   vFold = tailness * abs(s);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
@@ -696,6 +701,18 @@ export class Ecosystem {
           const k = PLANT_K * dt * wetK;
           vx += ((F[2 * i] * lim + idle) * dt - vx) * k;
           vy += (F[2 * i + 1] * lim * dt - vy) * k;
+          // a fish swimming through pushes the blades aside and drags them a little its way
+          for (const o of this.fish) {
+            const r = o.skin.len * o.size * 0.4;
+            const dx = x - o.x;
+            const dy = y - o.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < r * r) {
+              const fall = (1 - Math.sqrt(d2) / r) * wetK * dt;
+              vx += (o.vx * 0.5 + (dx / r) * 60) * fall;
+              vy += (o.vy * 0.5 + (dy / r) * 60) * fall;
+            }
+          }
         }
         if (wetK < 1) {
           // out of the water a blade has no support: it flops over, slowed
@@ -912,6 +929,7 @@ export class Ecosystem {
           uniforms: {
             ...this.skinUniforms(species, skin, tex),
             uPhase: { value: 0 },
+            uBend: { value: 0 },
             uAlpha: { value: 0 },
             uTime: { value: 0 },
           },
@@ -938,6 +956,7 @@ export class Ecosystem {
           vy: 0,
           facing: fromRight ? -1 : 1,
           scaleX: fromRight ? -1 : 1,
+          tilt: 0,
           size,
           speed: this.speedOf(species, mascot),
           tx: rand(80, this.W - 80),
@@ -1157,7 +1176,11 @@ export class Ecosystem {
       const m = fish.mesh;
       m.position.set(fish.x, fish.y, 0);
       m.scale.set(fish.scaleX * sc, sc, 1);
-      m.rotation.z = clamp(Math.atan2(fish.vy, Math.abs(fish.vx) + 12), -0.55, 0.55) * Math.sign(fish.scaleX || 1);
+      const slant = clamp(Math.atan2(fish.vy, Math.abs(fish.vx) + 12), -0.55, 0.55);
+      fish.tilt += (slant - fish.tilt) * Math.min(1, dt * 3);
+      m.rotation.z = fish.tilt * Math.sign(fish.scaleX || 1);
+      // the head turns first, and a hovering fish keeps adjusting
+      fish.mat.uniforms.uBend.value = clamp(slant - fish.tilt, -0.3, 0.3) + Math.sin(this.time * 0.9 + fish.phase * 0.05) * 0.03;
       fish.mat.uniforms.uPhase.value = fish.phase;
       fish.mat.uniforms.uAlpha.value = fish.alpha * (1 - awayK);
       fish.mat.uniforms.uTime.value = this.time;

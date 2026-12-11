@@ -1,3 +1,4 @@
+import { bendPlane, moveRig, rig, type Rig } from './joints';
 import * as THREE from 'three';
 import type { EcoContext } from '../engine/eco/Ecosystem';
 import { currentTime, currentSeason, scene } from './ambience';
@@ -144,6 +145,8 @@ interface Critter {
   on: boolean;
   /** one of the extras the menu's Sea life: Few leaves out */
   extra: boolean;
+  /** its head, tail and flipper */
+  rig: Rig;
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -151,7 +154,7 @@ const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const pickOf = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 /** canvas px per drawn px: the sprites are shown at up to twice their drawn size, so paint them that fine */
 const S = Math.min(3, 2.2 * Math.max(1, Math.min(1.5, window.devicePixelRatio || 1)));
-const PLANE = new THREE.PlaneGeometry(1, 1);
+const PLANE = bendPlane();
 
 export class Critters {
   list: Critter[] = [];
@@ -221,7 +224,7 @@ export class Critters {
       x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, wait: rand(2, 14), phase: rand(0, 6), react: 0,
       facing: Math.random() < 0.5 ? 1 : -1, seed: Math.random(), frame: 0, alpha: 0,
       a: look === 'garden' || look === 'moray' ? 1 : 0, b: 0, pitch: 0,
-      on: role === 'drift' || role === 'bed', extra,
+      on: role === 'drift' || role === 'bed', extra, rig: rig(mat, look, SIZE[look][0], SIZE[look][1], true),
     };
     this.setLook(t, look);
     this.list.push(t);
@@ -230,6 +233,7 @@ export class Critters {
   /** a visitor or a bird changes into another animal: a new canvas of its size */
   private setLook(t: Critter, look: Look) {
     t.look = look;
+    t.rig = rig(t.mat, look, SIZE[look][0], SIZE[look][1], true);
     const [w, h] = SIZE[look];
     t.canvas.width = Math.ceil(w * S);
     t.canvas.height = Math.ceil(h * S);
@@ -461,6 +465,11 @@ export class Critters {
         m.rotation.z = rot;
         m.scale.set(sx * t.facing, sy, 1);
       }
+      // the head watches a hand close by or looks about, leads a climb (a bird holds it level); the tail and flippers beat
+      const hj = t.rig.spec.head;
+      const look = near && hj ? Math.atan2(p.y - (t.y + hj[1] * sy), Math.max(20 * k, (p.x - t.x) * t.facing - hj[0] * sx)) : NaN;
+      const lead = t.role === 'bird' ? -rot * t.facing * 0.7 : t.role === 'visitor' ? clamp(Math.atan2(t.vy, Math.abs(t.vx) + 20 * k) - t.pitch, -0.2, 0.2) : 0;
+      moveRig(t.rig, real, { look, fright: t.react, held: !!m.userData.held, speed: Math.min(1.5, Math.hypot(t.vx, t.vy) / (60 * k)), lead });
       m.position.set(t.x, t.y, 0);
       // the cold: frosted pale and shivering under the closing ice (not the polar animals or the birds)
       if (t.role !== 'ice' && t.role !== 'bird') {
@@ -649,7 +658,9 @@ export class Critters {
       if (!iceUp) return false;
       t.on = true;
       t.facing = t.home < 0.5 ? 1 : -1;
-      t.x = t.facing > 0 ? -60 * k : c.W + 60 * k;
+      // from just out of sight, so it walks in rather than appearing at the edge
+      const off = SIZE[t.look][0] * k * GROW.ice * 0.5 + 30 * k;
+      t.x = t.facing > 0 ? -off : c.W + off;
       t.tx = t.home * c.W;
       t.alpha = 0;
       t.vy = 0;

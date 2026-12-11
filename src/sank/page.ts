@@ -1,14 +1,96 @@
-import { currentSeason, sky, skyImage, SKY_HORIZON, titleImage, TITLE_WORDS, wordTheme } from './ambience';
+import { currentSeason, fontReady, scene, sky, skyImage, SKY_HORIZON, titleImage, TITLE_WORDS, wordTheme, type TitleFont } from './ambience';
 
-/** the words (?eye=…&h1=…&sub1=…&sub2=… swap them: films use it for their title shots) */
-function pageWords() {
+/** a line cut in two at the space nearest its middle */
+function halves(line: string): [string, string] {
+  const t = line.trim();
+  let cut = -1;
+  for (let i = 0; i < t.length; i++) if (t[i] === ' ' && (cut < 0 || Math.abs(i - t.length / 2) < Math.abs(cut - t.length / 2))) cut = i;
+  return cut < 0 ? [t, ''] : [t.slice(0, cut), t.slice(cut + 1)];
+}
+
+/** the words: typed in the menu, else the link's (?eye=…&h1=…&sub1=…&sub2=…), else the page's own */
+export function pageWords() {
   const q = new URLSearchParams(location.search);
-  return {
-    eye: q.get('eye') ?? 'OOPS · 404',
-    h1: q.get('h1') ?? 'Lost at Sea',
-    sub1: q.get('sub1') ?? 'The page drifted away. Give it a shake',
-    sub2: q.get('sub2') ?? 'and bring it back to shore.',
-  };
+  const [sub1, sub2] = scene.sub !== undefined ? halves(scene.sub) : [q.get('sub1') ?? 'The page drifted away. Give it a shake', q.get('sub2') ?? 'and bring it back to shore.'];
+  return { eye: scene.eye ?? q.get('eye') ?? 'OOPS · 404', h1: scene.h1 ?? q.get('h1') ?? 'Lost at Sea', sub1, sub2 };
+}
+
+const lum = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+const scaleHex = (hex: string, f: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
+  return `rgb(${c((n >> 16) & 255)},${c((n >> 8) & 255)},${c(n & 255)})`;
+};
+
+/** the words' colours: the sky's own (title.py picked them to read on it), or the menu's with a glow that reads on any sky */
+function wordColours() {
+  const c = scene.color;
+  if (c === 'auto') {
+    const t = wordTheme();
+    return t ? { face: t.face, edge: t.edge, halo: t.halo, dark: t.scheme === 'dark' } : null;
+  }
+  const dark = lum(c) < 0.5;
+  return { face: c, edge: scaleHex(c, 0.55), halo: dark ? 'rgba(255,255,255,0.85)' : 'rgba(4,12,26,0.85)', dark };
+}
+
+/** the headline's typeface at size s (px); the bundled ones load on first use and the page redraws */
+function h1Css(font: TitleFont, s: number) {
+  if (font === '3d' || font === 'bold') return fontReady('Montserrat', 'montserrat-latin-800-normal', '800') ? `800 ${s}px Montserrat` : `700 ${s}px Inter`;
+  if (font === 'script') return fontReady('Great Vibes', 'great-vibes-latin-400-normal', '400') ? `400 ${s * 1.3}px 'Great Vibes'` : `italic 400 ${s}px 'Instrument Serif'`;
+  if (font === 'clean') return `700 ${s}px Inter`;
+  return `italic 400 ${s}px 'Instrument Serif'`;
+}
+
+/** the typed headline on its own canvas, so the tank floats and shivers it like the rendered one; '3d' stacks it into a block */
+function typedTitle(text: string, font: TitleFont, size: number, col: NonNullable<ReturnType<typeof wordColours>> | null, pr: number) {
+  const face = col?.face ?? '#f4f5f6';
+  const halo = col?.halo ?? 'rgba(0,0,0,0.45)';
+  const css = h1Css(font, size);
+  const ls = font === 'serif' || font === 'script' ? -0.012 * size : 0.01 * size;
+  const m = document.createElement('canvas').getContext('2d')!;
+  m.font = css;
+  letterSpacing(m, ls);
+  const tm = m.measureText(text);
+  const depth = font === '3d' ? Math.round(size * 0.075) : 0;
+  const pad = size * 0.3;
+  const asc = tm.actualBoundingBoxAscent;
+  const w = Math.max(1, tm.actualBoundingBoxLeft + tm.actualBoundingBoxRight) + pad * 2;
+  const h = asc + tm.actualBoundingBoxDescent + depth + pad * 2;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * pr);
+  c.height = Math.ceil(h * pr);
+  const ctx = c.getContext('2d')!;
+  ctx.scale(pr, pr);
+  ctx.font = css;
+  letterSpacing(ctx, ls);
+  ctx.textBaseline = 'alphabetic';
+  const x = pad + tm.actualBoundingBoxLeft;
+  const y = pad + asc;
+  // the glow, under everything
+  ctx.shadowColor = halo;
+  ctx.shadowBlur = size * 0.2;
+  ctx.fillStyle = depth ? (col?.edge ?? '#5a6470') : face;
+  ctx.fillText(text, x, y + depth);
+  ctx.shadowBlur = 0;
+  if (depth) {
+    // the block's sides: darker the deeper, then the face lit from above
+    for (let i = depth; i > 0; i--) {
+      ctx.globalAlpha = 0.55 + 0.45 * (1 - i / depth);
+      ctx.fillStyle = col?.edge ?? '#5a6470';
+      ctx.fillText(text, x, y + i);
+    }
+    ctx.globalAlpha = 1;
+    const g = ctx.createLinearGradient(0, y - asc, 0, y);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.18, face);
+    g.addColorStop(1, face);
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = face;
+  ctx.fillText(text, x, y);
+  return { canvas: c, w, h, top: y };
 }
 
 /** the sky with its glow and grain, ready for the words; `horizon`: where the sea's horizon goes (px from the top) */
@@ -162,16 +244,17 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
     letterSpacing(ctx, ls);
     return ctx.measureText(text).width;
   };
-  const h1Font = (s: number) => `italic 400 ${s}px 'Instrument Serif'`;
+  const font = scene.font;
+  const h1Font = (s: number) => h1Css(font, s);
   const subFont = (s: number) => `400 ${s}px Inter`;
   // the headline as wide as the screen allows (a little under 100 px tall at most)
-  let hf = Math.min(96, room / (widthAt(h1Font(100), -1.2, h1) / 100));
-  // the headline rendered in 3D for this sky (tools/blender/title.py), when it spells these words
-  const pic = h1.trim().toLowerCase() === TITLE_WORDS ? titleImage() : null;
+  let hf = Math.min(96, room / ((widthAt(h1Font(100), -1.2, h1) || 1) / 100));
+  // the headline rendered in 3D for this sky (tools/blender/title.py), when it spells these words in the sky's colours
+  const pic = font === '3d' && scene.color === 'auto' && h1.trim().toLowerCase() === TITLE_WORDS ? titleImage() : null;
   const aspect = pic ? pic.naturalWidth / pic.naturalHeight : 1;
   let picW = 0;
-  const theme = wordTheme();
-  const one = `${sub1} ${sub2}`;
+  const theme = wordColours();
+  const one = `${sub1} ${sub2}`.trim();
   let ef = 0;
   let sf = 0;
   let lines: string[] = [];
@@ -187,8 +270,11 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
     const widest = Math.max(...lines.map((l) => widthAt(subFont(sf), -0.006 * sf, l)));
     if (widest > room) sf *= room / widest;
     picW = Math.min(room, hf * 7.8);
-    gapH = pic ? ef * 0.4 + picW / aspect : hf * 0.98;
-    gapS = pic ? sf * 1.6 : Math.max(sf * 2.1, hf * 0.44);
+    gapH = pic ? ef * 0.4 + picW / aspect : hf * (font === 'script' ? 1.2 : 0.98);
+    // the subtitle clears the headline's lowest letters (a script's long f and y loops)
+    ctx.font = h1Font(hf);
+    const drop = pic ? 0 : ctx.measureText(h1).actualBoundingBoxDescent;
+    gapS = pic ? sf * 1.6 : Math.max(sf * 2.1, hf * 0.44, drop + sf * 1.3);
     lineS = sf * 1.5;
     block = ef * 0.75 + gapH + gapS + (lines.length - 1) * lineS + sf * 0.3;
     if (block <= avail || hf <= 34) break;
@@ -201,8 +287,8 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   ctx.scale(1, (1.5 * block) / room);
   const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, room * 0.6);
   // dark under light words, light under dark ones (the shade title.py counted on)
-  const sh = theme?.scheme === 'dark' ? '255,255,255' : '4,12,26';
-  shade.addColorStop(0, `rgba(${sh},${theme?.scheme === 'dark' ? 0.28 : 0.3})`);
+  const sh = theme?.dark ? '255,255,255' : '4,12,26';
+  shade.addColorStop(0, `rgba(${sh},${theme?.dark ? 0.28 : 0.3})`);
   shade.addColorStop(1, `rgba(${sh},0)`);
   ctx.fillStyle = shade;
   ctx.fillRect(-room, -room, room * 2, room * 2);
@@ -218,15 +304,8 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   letterSpacing(ctx, ls);
   ctx.fillText(eye.toUpperCase(), cx + ls / 2, y0);
   const y1 = y0 + gapH;
-  // the rendered headline is not painted here: the tank shows it on its own, so it can float and shiver
-  if (!pic) {
-    ctx.fillStyle = theme ? theme.face : '#f4f5f6';
-    ctx.font = h1Font(hf);
-    letterSpacing(ctx, -0.012 * hf);
-    ctx.shadowColor = theme ? theme.halo : 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 0.18 * hf;
-    ctx.fillText(h1, cx, y1);
-  }
+  // the headline is not painted here: the tank shows it on its own quad, so it can float and shiver
+  const typed = !pic && h1.trim() ? typedTitle(h1, font, hf, theme, pr) : null;
   ctx.shadowBlur = 0.07 * hf;
   ctx.fillStyle = theme ? theme.face : 'rgba(236,240,243,0.95)';
   ctx.font = subFont(sf);
@@ -234,6 +313,10 @@ export function drawPhonePage(W: number, H: number, pr: number, top: number, bot
   let y = y1 + gapS;
   lines.forEach((l, i) => ctx.fillText(l, cx, (y = y1 + gapS + i * lineS)));
   ctx.shadowBlur = 0;
-  const title = pic ? { img: pic, x: cx - picW / 2, y: y1 - picW / aspect, w: picW, h: picW / aspect } : null;
+  const title = pic
+    ? { img: pic as HTMLImageElement | HTMLCanvasElement, x: cx - picW / 2, y: y1 - picW / aspect, w: picW, h: picW / aspect }
+    : typed
+      ? { img: typed.canvas, x: cx - typed.w / 2, y: y1 - typed.top, w: typed.w, h: typed.h }
+      : null;
   return { canvas: c, wordsBottom: y + sf * 0.3, headline: hf, title };
 }

@@ -573,10 +573,13 @@ export function SankApp() {
     [nope],
   );
   const changeScene = useCallback((patch: Partial<Scene>) => {
+    const word = scene.word ?? 'ENFRASYS';
     const changed = setScene(patch);
     setSceneState({ ...scene });
+    // new floating letters are cut when the tank is built: start it again with them
+    if ((scene.word ?? 'ENFRASYS') !== word) return location.reload();
     const e = engineRef.current;
-    if (changed.time || changed.season) e?.refreshPage();
+    if (changed.time || changed.season || ['eye', 'h1', 'sub', 'font', 'color'].some((k) => k in patch)) e?.refreshPage();
     if (changed.season) {
       weatherObj.current?.setSeason(currentSeason());
       const w = winterRef.current;
@@ -627,19 +630,6 @@ export function SankApp() {
                     <Logo />
                     TideLab
                   </a>
-                  {wide && (
-                    <nav className="lv-links">
-                      {['Explore', 'Experiments', 'Gallery', 'Docs'].map((l) => (
-                        <a key={l} className="lv-link" href="#" onClick={(e) => e.preventDefault()}>
-                          {l}
-                        </a>
-                      ))}
-                    </nav>
-                  )}
-                  <button className="lv-signin">
-                    Get Started
-                    <Icon d="M5 12h14M13 6l6 6-6 6" />
-                  </button>
                 </header>
               )}
               <h1 className="sr-only">Lost at Sea</h1>

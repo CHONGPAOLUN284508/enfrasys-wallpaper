@@ -122,6 +122,8 @@ export class WinterMode {
   tapGain = 1;
   private lastTapAt = -1e9;
   private tapRun = 0;
+  /** a press held on the ice: cracks keep spreading from it, it breaks through, and held on, the sheet goes */
+  private hold: { x: number; y: number; t: number; next: number; holed: boolean } | null = null;
   onChange: ((s: WinterState) => void) | null = null;
 
   cracks: IceCracks;
@@ -348,6 +350,50 @@ export class WinterMode {
     return this.crack(x, y, 0.45, g);
   }
 
+  /** the press that knocked stays down: it keeps working at the ice (see holdStep) */
+  press(x: number, y: number) {
+    this.hold = this.iceAt(x, y) ? { x, y, t: 0, next: 0.3, holed: false } : null;
+  }
+
+  /** the held press moves over the ice: the cracking follows it */
+  drag(x: number, y: number) {
+    if (this.hold && this.iceAt(x, y)) Object.assign(this.hold, { x, y });
+  }
+
+  lift() {
+    this.hold = null;
+  }
+
+  private holdStep(dt: number) {
+    const h = this.hold;
+    if (!h) return;
+    if (this.phase === 'breaking' || this.phase === 'thawing' || !this.iceAt(h.x, h.y)) {
+      this.hold = null;
+      return;
+    }
+    h.t += dt;
+    h.next -= dt;
+    // harder the longer it is held: longer cracks, closer together, more strain
+    const k = Math.min(1, h.t / 2.5);
+    const inIce = (a: number, b: number) => this.iceAt(a, b);
+    if (h.next <= 0) {
+      h.next = 0.24 - 0.13 * k;
+      this.cracks.add(h.x, h.y, rand(0, Math.PI * 2), 30 + 160 * k, 0.7 + 0.9 * k, inIce);
+      this.chips.burst(h.x, h.y, 2 + Math.round(5 * k), 80 + 160 * k, Math.PI / 2, Math.PI);
+      this.e.audio.crack(0.12 + 0.4 * k);
+      this.strain((0.006 + 0.015 * k) * this.tapGain);
+    }
+    // held long enough, it breaks through where the press is
+    if (!h.holed && h.t > 2.6) {
+      h.holed = true;
+      this.cracks.hole(h.x, h.y, rand(34, 46), rand(20, 28), rand(-0.3, 0.3));
+      this.cracks.star(h.x, h.y, 6, 170, 1.6, inIce);
+      this.chips.burst(h.x, h.y, 22, 340, Math.PI / 2, Math.PI);
+      this.e.audio.crack(0.95);
+      this.strain(0.12 * this.tapGain);
+    }
+  }
+
   /** a piece hit the water: on intact ice it cracks it instead of splashing */
   impact(s: { x: number; y: number; speed: number; size: number }) {
     if (!this.active || this.phase === 'breaking') return false;
@@ -372,6 +418,7 @@ export class WinterMode {
     const W = e.W;
     const H = e.H;
     this.cracks.resize(W, H, e.floor);
+    this.holdStep(dt);
     const ready = this.wallState === 'ready';
 
     // ---- the desktop

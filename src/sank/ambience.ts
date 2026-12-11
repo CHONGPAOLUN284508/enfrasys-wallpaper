@@ -15,12 +15,25 @@ export type Season = 'spring' | 'summer' | 'autumn' | 'winter' | 'rainy';
 export const TIMES: readonly TimeOfDay[] = ['morning', 'day', 'evening', 'night'];
 export const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter', 'rainy'];
 
+/** the headline's type: '3d' is the Blender render while it spells the usual words in the sky's colours */
+export const FONTS = ['3d', 'bold', 'script', 'serif', 'clean'] as const;
+export type TitleFont = (typeof FONTS)[number];
+
 export interface Scene {
   time: 'auto' | TimeOfDay;
   season: 'random' | Season;
   /** how much sea life: 0 few, 1 normal, 2 lots */
   life: 0 | 1 | 2;
   birds: boolean;
+  /** the words typed in the menu; unset: the link's words */
+  eye?: string;
+  h1?: string;
+  sub?: string;
+  /** the floating glass letters */
+  word?: string;
+  font: TitleFont;
+  /** 'auto' follows the sky, else #rrggbb for all the words */
+  color: string;
 }
 
 const q = new URLSearchParams(location.search);
@@ -29,13 +42,16 @@ const KEY = 'enfrasys.scene' + (q.get('screen') ? '.' + q.get('screen') : '');
 const pick = <T extends string>(v: string | null | undefined, all: readonly T[]) => (all.includes(v as T) ? (v as T) : null);
 
 function load(): Scene {
-  const s: Scene = { time: 'auto', season: 'random', life: 1, birds: true };
+  const s: Scene = { time: 'auto', season: 'random', life: 1, birds: true, font: '3d', color: 'auto' };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Scene>;
     if (saved.time === 'auto' || pick(saved.time, TIMES)) s.time = saved.time!;
     if (saved.season === 'random' || pick(saved.season, SEASONS)) s.season = saved.season!;
     if (saved.life === 0 || saved.life === 1 || saved.life === 2) s.life = saved.life;
     if (typeof saved.birds === 'boolean') s.birds = saved.birds;
+    for (const k of ['eye', 'h1', 'sub', 'word'] as const) if (typeof saved[k] === 'string') s[k] = saved[k]!.slice(0, k === 'word' ? 12 : 80);
+    if (pick(saved.font, FONTS)) s.font = saved.font!;
+    if (saved.color === 'auto' || /^#[0-9a-f]{6}$/i.test(saved.color ?? '')) s.color = saved.color!;
   } catch {
     // no storage (a private window): the defaults
   }
@@ -154,6 +170,27 @@ function picture(urls: Record<string, string>, path: string): HTMLImageElement |
     pictures.set(path, img);
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+const FONT_URLS = import.meta.glob('../assets/fonts/*.woff', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const fontState = new Map<string, boolean>();
+/** true once the typeface is ready for the canvas; the first ask loads it and redraws the page when it arrives */
+export function fontReady(family: string, file: string, weight: string) {
+  const st = fontState.get(family);
+  if (st !== undefined) return st;
+  fontState.set(family, false);
+  const url = FONT_URLS[`../assets/fonts/${file}.woff`];
+  if (!url) return false;
+  new FontFace(family, `url(${url})`, { weight })
+    .load()
+    .then((f) => {
+      document.fonts.add(f);
+      fontState.set(family, true);
+      if (skyLoaded) skyLoaded();
+      else missed = true;
+    })
+    .catch(() => undefined);
+  return false;
 }
 
 const skyKey = () => `${currentTime()}-${season === 'rainy' ? 'rain' : season === 'winter' ? 'snow' : 'clear'}`;

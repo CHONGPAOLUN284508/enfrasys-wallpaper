@@ -260,10 +260,24 @@
  },
  "penguin": {
   "cols": 4,
+  "frames": 20,
+  "h": 375,
+  "rows": 5,
+  "w": 375
+ },
+ "penguin-slide": {
+  "cols": 4,
+  "frames": 6,
+  "h": 375,
+  "rows": 2,
+  "w": 375
+ },
+ "penguin-swim": {
+  "cols": 4,
   "frames": 12,
-  "h": 320,
+  "h": 375,
   "rows": 3,
-  "w": 225
+  "w": 375
  },
  "puffer": {
   "cols": 4,
