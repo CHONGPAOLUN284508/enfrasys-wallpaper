@@ -319,6 +319,13 @@ export class SoftWater {
     this.wave(now, Math.min(1, 0.4 + k));
   }
 
+  /** a bite or a pinch: a short, dull snap */
+  snap() {
+    if (!this.ctx) return;
+    this.burst(0.05, 'bandpass', 1400, 600, 1.4, 0.16, 0.15);
+    this.burst(0.08, 'lowpass', 500, 200, 0.7, 0.12, 0.1);
+  }
+
   bubble() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;

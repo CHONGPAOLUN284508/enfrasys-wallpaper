@@ -909,8 +909,12 @@ export class Reef {
       const dy = t.ty - t.y;
       const dl = Math.hypot(dx, dy) || 1;
       c.fluid.velocityAt(clamp(t.x, 0, c.W - 1), clamp(t.y, 0, c.H - 1), v);
-      t.vx += ((dx / dl) * sp - t.vx) * dt * 1.8;
+      // swim forward along the body: for a steep target keep going forward and slant, never straight up or down
+      const fwd = Math.abs(dy) > Math.abs(dx) * 0.6 ? t.facing * sp * 0.8 : 0;
+      t.vx += ((dx / dl) * sp + fwd - t.vx) * dt * 1.8;
       t.vy += ((dy / dl) * sp * 0.5 - t.vy) * dt * 1.8;
+      const vyMax = Math.abs(t.vx) * 0.6 + 10 * k;
+      t.vy = clamp(t.vy, -vyMax, vyMax);
       t.x += (t.vx + v.x * 0.6) * dt;
       t.y += (t.vy + v.y * 0.6) * dt;
       // once the surface has frozen they climb up onto it
@@ -955,7 +959,7 @@ export class Reef {
     const ang = penguin ? lie * (Math.PI / 2) * -t.facing : 0;
     const waddle = penguin && t.mode === 'ice' && lie < 0.5 ? Math.sin(this.clock * 9) * 0.12 * Math.min(1, Math.abs(t.vx) / 20) : 0;
     const swimTilt = t.mode !== 'ice' ? clamp(Math.atan2(t.vy, Math.abs(t.vx) + 30), -0.6, 0.6) * t.facing : 0;
-    m.rotation.z = ang + waddle + (penguin ? 0 : swimTilt);
+    m.rotation.z = ang + waddle + swimTilt * lie;
     m.scale.set(t.facing * k, k, 1);
     const lift = penguin ? half * (1 - lie) + t.w * k * 0.5 * lie : half;
     m.position.set(t.x, t.y + (t.mode === 'ice' ? lift : 0), 0);

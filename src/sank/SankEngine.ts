@@ -18,6 +18,7 @@ const BAKED_FISH = import.meta.glob('../assets/fish/*.webp', { eager: true, quer
 const BAKED_PLANTS = import.meta.glob('../assets/plants/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const fileKey = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 import { Reef } from './Reef';
+import { Grip } from './Grip';
 import { SHEET_INFO, drawSheet } from './Critters';
 import { FISH, paintSpecies } from './species';
 import { scene, sunSide } from './ambience';
@@ -45,16 +46,15 @@ interface DigitDef {
 
 type Rest = ['level' | 'floor', number];
 
-// where a letter rests: riding the surface, half under, or sunk on the sand
+// where a letter rests: riding the surface, or half under
 const RIDE = { fy: 0.585, density: 0.52, rest: ['level', 0] as Rest };
 const HALF = { fy: 0.665, density: 0.84, rest: ['level', -0.28] as Rest };
-const SUNK = { fy: 0.775, density: 1.3, rest: ['floor', 0.49] as Rest };
 const WORD: [string, typeof RIDE, number][] = [
-  ['E', RIDE, 0.12], ['N', HALF, -0.08], ['F', SUNK, 0.3], ['R', RIDE, -0.15],
-  ['A', HALF, 0.06], ['S', SUNK, -0.35], ['Y', RIDE, 0.2], ['S', HALF, -0.05],
+  ['E', RIDE, 0.05], ['N', HALF, -0.04], ['F', RIDE, 0.06], ['R', HALF, -0.05],
+  ['A', RIDE, 0.04], ['S', HALF, -0.06], ['Y', RIDE, 0.05], ['S', HALF, -0.04],
 ];
-/** ENFRASYS spread across the tank, some floating, some sunk */
-const DIGITS: DigitDef[] = WORD.map(([ch, at, angle], i) => ({ ch, fx: 0.1 + (0.8 * i) / (WORD.length - 1), angle, ...at }));
+/** ENFRASYS in a row across the tank, every letter afloat, riding the surface or half under, so the word reads */
+const DIGITS: DigitDef[] = WORD.map(([ch, at, angle], i) => ({ ch, fx: 0.12 + (0.76 * i) / (WORD.length - 1), angle, ...at }));
 
 /** travelling swells: wavelength (fraction of the tank), push (px/s²),
  *  direction, phase */
@@ -71,6 +71,8 @@ const SWELLS: [number, number, number, number][] = [
  */
 export interface PhoneProfile {
   unit: number;
+  /** px at the bottom hidden behind the taskbar: the seabed sits above it */
+  gap: number;
 }
 
 /** the scale of the page's words: on a phone, set by the narrow side of the tank so they stay legible */
@@ -129,6 +131,8 @@ export class SankEngine {
   stats = { fluidMs: 0, frameMs: 0, fps: 60, substeps: 1 };
   pointer = { x: 0, y: 0, inside: false, vx: 0, vy: 0, down: false, lastT: 0 };
   grab: { body: Body; lx: number; ly: number } | null = null;
+  /** the hand on the animals and plants */
+  readonly grip = new Grip(this);
   onGrab: ((on: boolean) => void) | null = null;
   /** called right after each frame is drawn (the canvas can be read then) */
   onRendered: ((time: number) => void) | null = null;
@@ -389,7 +393,7 @@ export class SankEngine {
     this.builtW = W;
     this.builtH = H;
     const ph = this.phone;
-    this.floor = Math.round(ph ? 868 * ph.unit * 0.085 : H * 0.085);
+    this.floor = Math.round(ph ? 868 * ph.unit * 0.085 + ph.gap : H * 0.085);
     this.fluid.setBounds(W, H, this.floor);
     this.world.setBounds(W, H, this.floor);
 
@@ -686,6 +690,7 @@ export class SankEngine {
       for (const f of this.eco.fish) f.mesh.position.x += Math.sin(t * 41 + f.phase * 13) * j;
       for (const cr of this.eco.crabs) cr.mesh.position.x += Math.sin(t * 37 + cr.home * 9) * j;
     }
+    this.grip.step(dt);
     // rising bubbles from behind the rocks and the plants, and air still
     // escaping from the sunken digits
     this.bubbleAcc += dt * 12 * flow;
@@ -799,16 +804,26 @@ export class SankEngine {
     for (const b of [...this.digits, ...this.extras]) {
       const home = (b.userData as unknown as { home: DigitDef }).home;
       const dx = home.fx * this.W - b.x;
-      (b.userData as Record<string, unknown>).currentX = calm * clamp(dx * 0.7, -110, 110);
+      (b.userData as Record<string, unknown>).currentX = calm * clamp(dx * 0.5, -70, 70);
+      // a letter far from its place passes the others on the way (in front of or behind them) instead of
+      // shoving them along: the word sorts itself out; it bumps them again once it is home and clear
+      const ud = b.userData as Record<string, unknown>;
+      const far = calm && b !== this.grab?.body && Math.abs(dx) > b.spec.w * 1.2;
+      if (far && !ud.passing) {
+        ud.passing = 1;
+        b.collider.setCollisionGroups((0x0002 << 16) | 0x0004);
+      } else if (ud.passing && !far && Math.abs(dx) < b.spec.w * 0.6 && !this.digits.some((o) => o !== b && Math.abs(o.x - b.x) < (o.spec.w + b.spec.w) * 0.5 && Math.abs(o.y - b.y) < (o.spec.h + b.spec.h) * 0.5)) {
+        ud.passing = 0;
+        b.collider.setCollisionGroups((0x0002 << 16) | 0x0006);
+      }
       // and a soft spring, so a floating digit drifted off by the swells
       // still finds its place (critically damped, about a second)
       if (calm && b !== this.grab?.body) {
         const v = b.rb.linvel().x * PX;
-        if (Math.abs(dx) > 30 && this.time - this.lastTouch > 5 && Math.abs(v) < 60 && b.submerged > 0.85) {
-          // well off its place after a while: glide back at a slow, steady
-          // pace, sliding over the sand if it rests on it
-          const want = clamp(dx * 1.0, -45, 45);
-          b.rb.applyImpulse({ x: (b.rb.mass() * (want - v)) / PX, y: 0 }, true);
+        if (Math.abs(dx) > 30 && this.time - this.lastTouch > 5 && Math.abs(v) < 60) {
+          // well off its place after a while: float back slowly and steadily
+          const want = clamp(dx * 0.8, -38, 38);
+          b.rb.applyImpulse({ x: (b.rb.mass() * (want - v) * Math.min(1, dt * 1.5)) / PX, y: 0 }, true);
         } else {
           const ax = clamp(dx * 1.6 - v * 1.6, -240, 240);
           b.rb.applyImpulse({ x: (b.rb.mass() * ax * dt) / PX, y: 0 }, true);
@@ -1101,6 +1116,11 @@ export class SankEngine {
       this.onGrab?.(true);
       return true;
     }
+    // an animal or a plant: picked up (it struggles and fights back), or a bite, a pinch, a fright
+    if (this.grip.press(p.x, p.y)) {
+      this.lastTouch = this.time;
+      return true;
+    }
     const t = this.title;
     if (t?.mesh.visible && p.x > t.x && p.x < t.x + t.w && this.H - p.y > t.y && this.H - p.y < t.y + t.h) this.titleJolt = 1;
     if (p.y < this.fluid.levelAt(p.x)) {
@@ -1136,6 +1156,7 @@ export class SankEngine {
 
   pointerUp() {
     this.pointer.down = false;
+    this.grip.release(this.pointer.vx, this.pointer.vy);
     if (!this.grab) return;
     const b = this.grab.body;
     const sp = Math.hypot(this.pointer.vx, this.pointer.vy);
@@ -1177,7 +1198,7 @@ export class SankEngine {
   isOverDigit(clientX: number, clientY: number) {
     const p = this.toContent(clientX, clientY);
     const b = this.world.pick(p.x, p.y, this.phone ? 18 : 8);
-    return !!b && !this.winter?.isLocked(b);
+    return (!!b && !this.winter?.isLocked(b)) || (!b && this.grip.over(p.x, p.y));
   }
 
   debugState() {

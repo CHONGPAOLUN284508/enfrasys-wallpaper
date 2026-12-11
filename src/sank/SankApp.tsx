@@ -32,8 +32,16 @@ const DOCK_H = 84;
 // Decided once, at load: turning the phone keeps it a phone.
 const SCREEN_SHORT = Math.min(screen.width || innerWidth, screen.height || innerHeight);
 const PHONE = !LAYOUT && (params.has('phone') ? params.get('phone') !== '0' : SCREEN_SHORT < 600 && Math.min(innerWidth, innerHeight) < 600);
+/** as a wallpaper (Lively) the page covers the whole screen, the taskbar's strip too: that strip is kept clear
+ *  (a window taller than the screen's work area; ?bottom=px sets it by hand, 0 turns it off) */
+const TASKBAR = params.has('bottom')
+  ? Math.max(0, Number(params.get('bottom')) || 0)
+  : innerHeight > screen.availHeight + 8
+    ? Math.min(140, Math.max(0, screen.height - screen.availHeight - ((screen as Screen & { availTop?: number }).availTop ?? 0)))
+    : 0;
+document.documentElement.style.setProperty('--taskbar', TASKBAR + 'px');
 /** on a phone everything in the tank is sized from the screen's short side (see PhoneProfile) */
-const PHONE_PROFILE: PhoneProfile | null = PHONE ? { unit: Math.max(0.25, Math.min(0.42, (Math.min(SCREEN_SHORT, innerWidth, innerHeight) - 102) / 868)) } : null;
+const PHONE_PROFILE: PhoneProfile | null = PHONE ? { unit: Math.max(0.25, Math.min(0.42, (Math.min(SCREEN_SHORT, innerWidth, innerHeight) - 102) / 868)), gap: TASKBAR } : null;
 // a finger, not a cursor: the hints say tap instead of click and shake
 const TOUCH = PHONE || matchMedia('(pointer: coarse)').matches;
 // a phone shows the page itself, edge to edge: no desktop, window frame or toolbar

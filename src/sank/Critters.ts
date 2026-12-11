@@ -107,6 +107,9 @@ const RAYS: Look[] = ['manta', 'eagle', 'sting'];
 /** cruising speed, px/s at k = 1 */
 const CRUISE: Partial<Record<Look, number>> = { turtle: 40, manta: 55, eagle: 70, dolphin: 150, humpback: 38, orca: 95, beluga: 60, narwhal: 65 };
 
+/** the steepest a visitor climbs or dives (radians): big whales stay nearly level */
+const PITCH: Partial<Record<Look, number>> = { humpback: 0.14, orca: 0.24, beluga: 0.2, narwhal: 0.2, dolphin: 0.36, turtle: 0.3, manta: 0.22, eagle: 0.26 };
+
 interface Critter {
   role: Role;
   look: Look;
@@ -135,6 +138,8 @@ interface Critter {
   a: number;
   /** per look: blanched (octopus, squid), diving (birds) */
   b: number;
+  /** visitors: nose up (+) or down (-), radians; they swim along it */
+  pitch: number;
   /** visitors, ice animals and birds come and go */
   on: boolean;
   /** one of the extras the menu's Sea life: Few leaves out */
@@ -215,7 +220,7 @@ export class Critters {
       role, look, canvas, ctx: canvas.getContext('2d')!, tex: new THREE.CanvasTexture(canvas), mesh, mat, home,
       x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, wait: rand(2, 14), phase: rand(0, 6), react: 0,
       facing: Math.random() < 0.5 ? 1 : -1, seed: Math.random(), frame: 0, alpha: 0,
-      a: look === 'garden' || look === 'moray' ? 1 : 0, b: 0,
+      a: look === 'garden' || look === 'moray' ? 1 : 0, b: 0, pitch: 0,
       on: role === 'drift' || role === 'bed', extra,
     };
     this.setLook(t, look);
@@ -253,6 +258,12 @@ export class Critters {
       t.y = t.ty = floor + rand(0.2, 0.5) * (H - floor) * 0.5;
       if (t.role === 'bed') t.ty = 0;
     }
+  }
+
+  /** an ink cloud at (x, y): an octopus, squid or cuttlefish in a hand */
+  inkAt(x: number, y: number) {
+    this.ink.mesh.position.set(x, y, 0);
+    this.ink.life = 1;
   }
 
   /** something sudden at (x, y): everything near it takes fright */
@@ -318,7 +329,8 @@ export class Critters {
         if (t.look === 'fox') t.vy = 220 * k;
         break;
       default:
-        if (t.role === 'visitor' || t.role === 'bird') t.vy += (t.y >= fromY ? 1 : -1) * 160 * k;
+        if (t.role === 'visitor') t.ty += (t.y >= fromY ? 1 : -1) * 140 * k;
+        else if (t.role === 'bird') t.vy += (t.y >= fromY ? 1 : -1) * 160 * k;
     }
   }
 
@@ -373,25 +385,37 @@ export class Critters {
           t.y = t.ty = this.floor + rand(0.35, 0.7) * (level - this.floor);
           t.vx = t.facing * (CRUISE[t.look] ?? 60) * k;
           t.vy = 0;
+          t.pitch = 0;
           t.alpha = 0;
           t.on = true;
           continue;
         }
-        const sp = (CRUISE[t.look] ?? 60) * k * (1 + t.react * 1.6);
-        c.fluid.velocityAt(clamp(t.x, 0, c.W - 1), clamp(t.y, 0, c.H - 1), v);
-        t.ty += Math.sin(t.phase * 0.35 + t.seed * 9) * 10 * k * dt;
-        t.vx += (t.facing * sp - t.vx) * dt * 0.8;
-        t.vy += ((t.ty - t.y) * 0.6 - t.vy) * dt * 1.2;
-        t.x += (t.vx + v.x * 0.4) * dt;
-        t.y += (t.vy + v.y * 0.4) * dt;
+        // swim along the body: speed eases to cruise (faster when frightened), the nose turns slowly
+        // up or down toward the depth it wants, and the body moves the way the nose points
+        const cruise = (CRUISE[t.look] ?? 60) * k;
+        const maxP = PITCH[t.look] ?? 0.25;
         const lo = this.floor + th * 0.5;
-        t.y = clamp(t.y, lo, Math.max(lo, level - th * 0.45));
-        t.ty = clamp(t.ty, lo, Math.max(lo, level - th * 0.45));
+        const hi = Math.max(lo, level - th * 0.45);
+        t.ty += Math.sin(t.phase * 0.35 + t.seed * 9) * 10 * k * dt;
+        t.ty = clamp(t.ty, lo + th * 0.3, Math.max(lo + th * 0.3, hi - th * 0.3));
+        let s = Math.hypot(t.vx, t.vy);
+        s += (cruise * (1 + t.react * 1.6) - s) * dt * 0.8;
+        const want = clamp(Math.atan2((t.ty - t.y) * 0.5, cruise), -maxP, maxP);
+        t.pitch += clamp(want - t.pitch, -maxP * dt, maxP * dt);
+        t.vx = t.facing * s * Math.cos(t.pitch);
+        t.vy = s * Math.sin(t.pitch);
+        // the water pushes small animals about; a whale hardly notices
+        const push = clamp(50 / w0, 0.06, 0.3);
+        c.fluid.velocityAt(clamp(t.x, 0, c.W - 1), clamp(t.y, 0, c.H - 1), v);
+        t.x += (t.vx + v.x * push) * dt;
+        t.y = clamp(t.y + (t.vy + v.y * push) * dt, lo, hi);
+        // flukes and flippers beat faster when it hurries
+        t.phase += dt * pace * clamp(s / cruise - 1, -0.4, 1.5);
         if (t.x < -tw || t.x > c.W + tw) {
           t.on = false;
           t.wait = rand(5, 16);
         }
-        rot = clamp(Math.atan2(t.vy, Math.abs(t.vx) + 20), -0.4, 0.4) * t.facing;
+        rot = t.pitch * t.facing;
         repaint = 2;
       } else if (t.role === 'drift') {
         this.drift(t, dt, c, level, th, v);

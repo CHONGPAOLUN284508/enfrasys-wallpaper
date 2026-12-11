@@ -374,6 +374,8 @@ export class Ecosystem {
   sandMat: THREE.ShaderMaterial;
   rocks: { mesh: THREE.Mesh; x: number; w: number; h: number; mat: THREE.ShaderMaterial; sink: number }[] = [];
   plants: Plant[] = [];
+  /** a blade in a hand: node i pulled toward (x, y) */
+  plantGrip: { p: Plant; i: number; x: number; y: number } | null = null;
   fish: Fish[] = [];
   crabs: Crab[] = [];
   shadows: THREE.Mesh[] = [];
@@ -752,6 +754,24 @@ export class Ecosystem {
           N[2 * i + 1] = Math.min(N[2 * i + 1], this.H - 2);
         }
       }
+      // a hand pulling a blade: the nodes up to the one it holds lean along the line toward it, past
+      // the blade's own stiffness, its segments kept their length
+      const g = this.plantGrip;
+      if (g && g.p === p) {
+        for (let j = 1; j < n; j++) {
+          const u = j / g.i;
+          const k = 0.9 * Math.min(1, u);
+          N[2 * j] += (N[0] + (g.x - N[0]) * u - N[2 * j]) * k;
+          N[2 * j + 1] += (N[1] + (g.y - N[1]) * u - N[2 * j + 1]) * k;
+        }
+        for (let j = 1; j < n; j++) {
+          const dx = N[2 * j] - N[2 * j - 2];
+          const dy = N[2 * j + 1] - N[2 * j - 1];
+          const d = Math.hypot(dx, dy) || 1e-3;
+          N[2 * j] = N[2 * j - 2] + (dx / d) * seg;
+          N[2 * j + 1] = N[2 * j - 1] + (dy / d) * seg;
+        }
+      }
       // ribbon vertices along a Catmull-Rom curve through the nodes
       const arr = p.pos.array as Float32Array;
       const R = 3;
@@ -1051,6 +1071,8 @@ export class Ecosystem {
       const dl = Math.hypot(dx, dy) || 1;
       let ax = (dx / dl) * speed * 1.6 - fish.vx * 0.8;
       let ay = (dy / dl) * speed * 0.9 - fish.vy * 0.8;
+      // a fish can't rise or sink straight up: for a steep target it keeps swimming forward and slants
+      if (Math.abs(dy) > Math.abs(dx) * 0.6) ax += fish.facing * speed * 1.2;
       // keep inside the water and off the glass
       if (fish.y > waterTop) ay -= (fish.y - waterTop) * 9;
       if (fish.y < waterBot) ay += (waterBot - fish.y) * 9;
@@ -1101,6 +1123,9 @@ export class Ecosystem {
         fish.x += tmpV.x * this.drift * dt;
         fish.y += tmpV.y * this.drift * dt;
       }
+      // climb or dive no steeper than about 30 degrees to where it's going
+      const vyMax = Math.abs(fish.vx) * 0.6 + 6;
+      fish.vy = clamp(fish.vy, -vyMax, vyMax);
       const vmax = speed * 2.2;
       const vl = Math.hypot(fish.vx, fish.vy);
       if (vl > vmax) {
@@ -1132,7 +1157,7 @@ export class Ecosystem {
       const m = fish.mesh;
       m.position.set(fish.x, fish.y, 0);
       m.scale.set(fish.scaleX * sc, sc, 1);
-      m.rotation.z = clamp(Math.atan2(fish.vy, Math.abs(fish.vx) + 20) * 0.6, -0.5, 0.5) * Math.sign(fish.scaleX || 1);
+      m.rotation.z = clamp(Math.atan2(fish.vy, Math.abs(fish.vx) + 12), -0.55, 0.55) * Math.sign(fish.scaleX || 1);
       fish.mat.uniforms.uPhase.value = fish.phase;
       fish.mat.uniforms.uAlpha.value = fish.alpha * (1 - awayK);
       fish.mat.uniforms.uTime.value = this.time;
